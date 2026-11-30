@@ -1,13 +1,12 @@
 <script lang="ts">
 import { openTelegramLink } from "../telegram";
 
-// Rendered by Page, so no screen carries a banner of its own.
 const REPO = "https://github.com/viperadnan-git/telegram-forwarder-bot";
 </script>
 
-<footer class="site-footer">
-    <a class="pill gh" href={REPO} target="_blank" rel="noreferrer">
-        <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+<footer class="ui-credit">
+    <a href={REPO} target="_blank" rel="noreferrer">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
             <path
                 d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38
                 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01
@@ -20,44 +19,46 @@ const REPO = "https://github.com/viperadnan-git/telegram-forwarder-bot";
         </svg>
         Source on GitHub
     </a>
-
-    <p class="footer-links">
+    <p>
         Free and open source ·
-        <button
-            type="button"
-            class="linkish"
-            onclick={() => openTelegramLink("https://t.me/vipercommunity")}
-        >
-            Support
+        <button type="button" onclick={() => openTelegramLink("https://t.me/vipercommunity")}>
+            Community
         </button>
-        ·
-        <a href="{REPO}/issues" target="_blank" rel="noreferrer">
-            Report a problem
-        </a>
     </p>
 </footer>
 
 <style>
-/* auto pins it to the bottom of a short page; the padding is the gap on a long
-   one, where auto collapses to nothing. */
-.site-footer {
-    margin: auto var(--gutter) 0;
-    padding-top: 34px;
-    text-align: center;
+.ui-credit {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    padding: 28px var(--ui-gutter) calc(var(--ui-safe-bottom) + 20px);
 }
-
-.footer-links {
-    margin: 12px 0 0;
-    font-size: 13px;
-    line-height: 1.5;
-    color: var(--subtitle);
-}
-
-.footer-links a,
-.linkish {
-    color: var(--accent);
+a {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 34px;
+    padding: 0 14px;
+    border-radius: var(--ui-r-pill);
+    background: var(--ui-inset);
+    color: var(--ui-text);
+    font-size: var(--ui-note);
+    font-weight: var(--ui-weight-button);
     text-decoration: none;
-    font-size: inherit;
+}
+p {
+    margin-block: 0;
+    font-size: 12px;
+    color: var(--ui-muted);
+}
+button {
+    border: 0;
     padding: 0;
+    background: none;
+    color: var(--ui-accent);
+    font: inherit;
+    cursor: pointer;
 }
 </style>

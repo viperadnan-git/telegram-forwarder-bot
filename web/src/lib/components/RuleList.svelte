@@ -1,14 +1,24 @@
 <script lang="ts">
 import { isBlankRule, ruleIssue } from "$schema";
 import { selection } from "../haptics";
-import { type MatchTarget, MEDIA_KINDS, type Rule } from "../types";
-import Icon from "./Icon.svelte";
-import Segmented from "./Segmented.svelte";
-import Switch from "./Switch.svelte";
+import {
+    type MatchTarget,
+    MEDIA_KINDS,
+    type MediaKind,
+    type Rule
+} from "../types";
+import Card from "../ui/Card.svelte";
+import Field from "../ui/Field.svelte";
+import Heading from "../ui/Heading.svelte";
+import Icon from "../ui/Icon.svelte";
+import IconButton from "../ui/IconButton.svelte";
+import Note from "../ui/Note.svelte";
+import Row from "../ui/Row.svelte";
+import Segmented from "../ui/Segmented.svelte";
+import Toggle from "../ui/Toggle.svelte";
 
 let { rules = $bindable([]) }: { rules: Rule[] } = $props();
 
-// Described, not just named: "regex" or "sender" alone does not say which to pick.
 const TYPES: {
     type: Rule["type"];
     label: string;
@@ -53,7 +63,11 @@ function add(type: Rule["type"]) {
             caseSensitive: false,
             target: "text"
         },
-        regex: { type: "regex", pattern: "", target: "text" },
+        regex: {
+            type: "regex",
+            pattern: "",
+            target: "text"
+        },
         media: { type: "media", kinds: ["photo"] },
         sender: { type: "sender", ids: [], usernames: [] }
     };
@@ -62,10 +76,15 @@ function add(type: Rule["type"]) {
 
 const remove = (i: number) => (rules = rules.filter((_, n) => n !== i));
 
+// What was typed, not what it parsed to: a half-typed "@bo," normalises to
+// something shorter, and rewriting the box mid-edit sends the caret to the end.
+const typed = new WeakMap<object, string>();
+
 const senderText = (rule: Extract<Rule, { type: "sender" }>) =>
-    [...rule.ids.map(String), ...rule.usernames].join(", ");
+    typed.get(rule) ?? [...rule.ids.map(String), ...rule.usernames].join(", ");
 
 function setSender(rule: Extract<Rule, { type: "sender" }>, raw: string) {
+    typed.set(rule, raw);
     const parts = raw
         .split(",")
         .map((p) => p.trim())
@@ -74,130 +93,138 @@ function setSender(rule: Extract<Rule, { type: "sender" }>, raw: string) {
     rule.usernames = parts.filter((p) => !/^-?\d+$/.test(p));
 }
 
-function toggleKind(rule: Extract<Rule, { type: "media" }>, kind: string) {
-    rule.kinds = rule.kinds.includes(kind as any)
+function toggleKind(rule: Extract<Rule, { type: "media" }>, kind: MediaKind) {
+    rule.kinds = rule.kinds.includes(kind)
         ? rule.kinds.filter((k) => k !== kind)
-        : [...rule.kinds, kind as any];
+        : [...rule.kinds, kind];
     selection();
 }
 </script>
 
-{#snippet targetPicker(rule: Extract<Rule, { target: MatchTarget }>)}
-    <div class="row">
-        <span class="grow"><span class="row-label">Match against</span></span>
-        <Segmented
-            bind:value={rule.target}
-            options={[
-                { value: "text", label: "Text" },
-                { value: "filename", label: "File name" }
-            ]}
-        />
-    </div>
+{#snippet textOptions(rule: Extract<Rule, { target: MatchTarget }>)}
+    <Row label="Match against">
+        {#snippet trailing()}
+            <Segmented
+                bind:value={rule.target}
+                options={[
+                    { value: "text", label: "Text" },
+                    { value: "filename", label: "File name" }
+                ]}
+            />
+        {/snippet}
+    </Row>
+    <!-- A pattern sets its own case with (?i). -->
+    {#if rule.type === "keyword"}
+        <Row label="Match case">
+            {#snippet trailing()}
+                <Toggle bind:checked={rule.caseSensitive} label="Match case" />
+            {/snippet}
+        </Row>
+    {/if}
 {/snippet}
 
-<!-- One card per rule, each with its own note, as BotFather does per setting. -->
 {#each rules as rule, i (i)}
     {@const blank = isBlankRule(rule)}
     {@const issue = blank ? null : ruleIssue(rule)}
-    <div class="section-head">
-        <h2 class="section-title">
-            <span class="ordinal">#{i + 1}</span>
-            {LABELS[rule.type]}
-        </h2>
-        <button
-            type="button"
-            class="icon-btn destructive"
-            aria-label="Remove rule {i + 1}"
-            onclick={() => remove(i)}
-        >
-            <Icon name="trash" size={19} />
-        </button>
-    </div>
 
-    <div class="card">
+    <Heading title={`#${i + 1} ${LABELS[rule.type]}`}>
+        {#snippet trailing()}
+            <IconButton
+                name="trash"
+                tone="danger"
+                label="Remove rule {i + 1}"
+                onclick={() => remove(i)}
+            />
+        {/snippet}
+    </Heading>
+
+    <Card>
         {#if rule.type === "keyword"}
-            <input
-                class="input"
-                type="text"
+            <Field
                 bind:value={rule.value}
                 placeholder={rule.target === "filename"
                     ? "Part of a file name"
                     : "Word or phrase"}
             />
-            {@render targetPicker(rule)}
-            <Switch bind:checked={rule.caseSensitive} label="Match case" />
+            {@render textOptions(rule)}
         {:else if rule.type === "regex"}
-            <input
-                class="input mono"
-                type="text"
+            <Field
                 bind:value={rule.pattern}
+                mono
                 placeholder={rule.target === "filename"
                     ? "\\.(mkv|avi)$"
                     : "t\\.me/\\w+"}
-                autocapitalize="off"
-                autocorrect="off"
-                spellcheck="false"
             />
-            {@render targetPicker(rule)}
+            {@render textOptions(rule)}
         {:else if rule.type === "media"}
-            <div class="field">
-                <span class="field-label">Matches these</span>
-                <div class="chips">
-                    {#each MEDIA_KINDS as kind}
-                        <button
-                            type="button"
-                            class="chip"
-                            class:off={!rule.kinds.includes(kind)}
-                            aria-pressed={rule.kinds.includes(kind)}
-                            onclick={() => toggleKind(rule, kind)}>{kind}</button
-                        >
-                    {/each}
-                </div>
+            <div class="kinds">
+                {#each MEDIA_KINDS as kind}
+                    <button
+                        type="button"
+                        class="kind"
+                        class:off={!rule.kinds.includes(kind)}
+                        aria-pressed={rule.kinds.includes(kind)}
+                        onclick={() => toggleKind(rule, kind)}>{kind}</button
+                    >
+                {/each}
             </div>
         {:else}
-            <input
-                class="input"
-                type="text"
+            <Field
                 value={senderText(rule)}
-                oninput={(e) => setSender(rule, e.currentTarget.value)}
+                mono
                 placeholder="Ids or @usernames, comma separated"
-                autocapitalize="off"
-                spellcheck="false"
+                oninput={(v) => setSender(rule, v)}
             />
         {/if}
-    </div>
+    </Card>
 
     {#if issue}
-        <p class="note invalid-note">{issue}</p>
+        <Note tone="danger">{issue}</Note>
     {:else if blank}
-        <p class="note">Not filled in yet, so it is dropped when you save.</p>
+        <Note>Not filled in yet, so it is dropped when you save.</Note>
     {:else if rule.type === "regex"}
-        <p class="note">
-            Runs on RE2, which cannot backtrack. Lookbehind and backreferences
-            are not supported; for a named group use (?P&lt;name&gt;…).
-        </p>
+        <Note>
+            A repeated group inside a repeated group is refused, because it can
+            hang. Everything else a JavaScript regular expression accepts works.
+        </Note>
     {:else if rule.type === "media"}
-        <p class="note">Tap a kind to include or exclude it.</p>
+        <Note>Tap a kind to include or exclude it.</Note>
     {:else if rule.type === "sender"}
-        <p class="note">
+        <Note>
             Matches the author, the channel a post was sent as, and — for a
             forwarded message — who it originally came from.
-        </p>
+        </Note>
     {/if}
 {/each}
 
-<h2 class="section-title">
-    {rules.length ? "Add another rule" : "Add a rule"}
-</h2>
-<div class="card inset-rules">
+<Heading title={rules.length ? "Add another rule" : "Add a rule"} />
+<Card>
     {#each TYPES as t}
-        <button type="button" class="row accent" onclick={() => add(t.type)}>
-            <span class="icon"><Icon name={t.icon} /></span>
-            <span class="grow">
-                <span class="row-label">{t.label}</span>
-                <span class="sub">{t.what}</span>
-            </span>
-            <span class="chevron" aria-hidden="true">›</span>
-        </button>
+        <Row label={t.label} description={t.what} tone="accent" chevron onclick={() => add(t.type)}>
+            {#snippet leading()}<Icon name={t.icon} />{/snippet}
+        </Row>
     {/each}
-</div>
+</Card>
+
+<style>
+.kinds {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 12px var(--ui-gutter);
+}
+.kind {
+    padding: 5px 10px;
+    border: 0;
+    border-radius: var(--ui-r-pill);
+    background: color-mix(in srgb, var(--ui-accent) 20%, transparent);
+    color: var(--ui-accent);
+    font: inherit;
+    font-size: var(--ui-note);
+    cursor: pointer;
+}
+.kind.off {
+    background: var(--ui-inset);
+    color: var(--ui-muted);
+}
+</style>

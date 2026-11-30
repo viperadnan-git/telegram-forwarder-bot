@@ -55,6 +55,24 @@ export const createRoute = (sourceChatId: number, destChatId: number) =>
         body: JSON.stringify({ sourceChatId, destChatId })
     }).then((r) => r.route);
 
+export type PickedChat = { chatId: number; name: string };
+export type PickState = {
+    source: PickedChat | null;
+    dest: PickedChat | null;
+    error: string | null;
+};
+
+/** Prepared buttons for WebApp.requestChat, one per chat kind. */
+export const pickButtons = (role: "source" | "destination") =>
+    request<{ channel: string; group: string }>("/pick/buttons", {
+        method: "POST",
+        body: JSON.stringify({ role })
+    });
+
+export const pickState = () => request<PickState>("/pick");
+
+export const clearPicker = () => request<void>("/pick", { method: "DELETE" });
+
 /** Asks the bot to send the picker into the private chat. */
 export const startSetFlow = () =>
     request<void>("/flow/set", { method: "POST" });

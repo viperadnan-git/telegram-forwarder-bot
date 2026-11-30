@@ -8,8 +8,17 @@ export default defineConfig({
     plugins: [svelte()],
     resolve: {
         alias: {
-            // The route config schema is defined once, on the server.
-            $schema: fileURLToPath(new URL("../src/schema.ts", import.meta.url))
+            // Defined once, on the server: the schema, and the filter and
+            // caption code the rule tester runs exactly as forwarding does.
+            $schema: fileURLToPath(
+                new URL("../src/schema.ts", import.meta.url)
+            ),
+            $filters: fileURLToPath(
+                new URL("../src/forwarding/filters.ts", import.meta.url)
+            ),
+            $transforms: fileURLToPath(
+                new URL("../src/forwarding/transforms.ts", import.meta.url)
+            )
         }
     },
     build: { outDir: "dist", emptyOutDir: true },

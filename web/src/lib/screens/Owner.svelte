@@ -3,13 +3,18 @@ import { cubicOut } from "svelte/easing";
 import { prefersReducedMotion } from "svelte/motion";
 import { slide } from "svelte/transition";
 import * as api from "../api";
-import ActionRow from "../components/ActionRow.svelte";
-import BackBar from "../components/BackBar.svelte";
-import Hero from "../components/Hero.svelte";
-import Page from "../components/Page.svelte";
-import { ask } from "../dialog.svelte";
 import { impact, run } from "../haptics";
 import { close, copyText, myId } from "../telegram";
+import Button from "../ui/Button.svelte";
+import Card from "../ui/Card.svelte";
+import { ask } from "../ui/confirm.svelte";
+import Field from "../ui/Field.svelte";
+import Heading from "../ui/Heading.svelte";
+import Hero from "../ui/Hero.svelte";
+import Icon from "../ui/Icon.svelte";
+import Note from "../ui/Note.svelte";
+import Row from "../ui/Row.svelte";
+import Screen from "../ui/Screen.svelte";
 
 let { onback, backLabel = "Back" }: { onback: () => void; backLabel?: string } =
     $props();
@@ -58,7 +63,7 @@ async function removeBot() {
             "Delete this bot's setup?",
             [
                 "Everything it forwards, and every rule you have set, is deleted here for good.",
-                "The bot itself stays on Telegram, and stops until you set it up again. Delete it in @BotFather if you want it gone entirely."
+                "The bot stays on Telegram and stops until you set it up again. Delete it in @BotFather to remove it entirely."
             ],
             "Delete"
         ))
@@ -73,7 +78,7 @@ async function replaceToken() {
     if (
         !(await ask(
             "Replace this bot's token?",
-            "The current one stops working immediately, so anything else using it — another host, a script — stops with it. Forwarding here continues on the new token.",
+            "The current one stops working immediately, along with anything else using it. Forwarding here carries on with the new token.",
             "Replace"
         ))
     ) {
@@ -114,120 +119,116 @@ async function handOver() {
 }
 </script>
 
-<Page>
-    {#if !handedTo}
-        <BackBar {onback} label={backLabel} />
-    {/if}
-
-    <Hero icon="owner" title="Owner">
-        {handedTo
-            ? "This bot has a new owner."
-            : "Only the owner can open these settings or change what the bot forwards."}
+<Screen onback={handedTo ? undefined : onback} {backLabel} title="Owner" credit>
+    <Hero title="Owner">
+        {#snippet glyph()}<Icon name="owner" size={46} stroke={1.6} />{/snippet}
+        {#snippet lede()}
+            {handedTo
+                ? "This bot has a new owner."
+                : "Only the owner can open these settings or change what the bot forwards."}
+        {/snippet}
     </Hero>
 
     {#if handedTo}
-        <div class="card">
-            <div class="field">
-                <p class="prose">
-                    This bot now belongs to <b>{handedTo}</b>. Your forwarding rules
-                    stayed as they are — they are the bot's, not yours. Ask the new
-                    owner if you need it back.
-                </p>
-            </div>
-        </div>
-
-        <div class="actions-stack">
-            <button type="button" class="btn" onclick={close}>Back to the chat</button>
-        </div>
+        <Card>
+            <Row label="New owner" value={String(handedTo)}>
+                {#snippet leading()}<Icon name="owner" size={22} />{/snippet}
+            </Row>
+        </Card>
+        <Note>
+            Your forwarding rules stay as they are: they belong to the bot, not
+            to you. Ask the new owner if you need it back.
+        </Note>
+        <Button label="Back to the chat" onclick={close} />
     {:else}
-        <div class="card">
-            {#if mine !== undefined}
-                <button type="button" class="row" onclick={copyMine}>
-                    <span class="grow">
-                        <span class="row-label">Your id</span>
-                        <span class="sub">{copied ? "Copied" : "Tap to copy"}</span>
-                    </span>
-                    <span class="cid"><span class="pre">{mine}</span></span>
-                </button>
-            {/if}
-        </div>
+        {#if mine !== undefined}
+            <Card>
+                <Row
+                    label="Your id"
+                    description={copied ? "Copied" : "Tap to copy"}
+                    value={String(mine)}
+                    onclick={copyMine}
+                >
+                    {#snippet leading()}<Icon name="copy" size={22} />{/snippet}
+                </Row>
+            </Card>
+        {/if}
 
         {#if managed}
             <div
                 class="reveal"
                 transition:slide={{ duration: ms(260), easing: cubicOut }}
             >
-            <h2 class="section-title">This bot</h2>
-            <div class="card inset-rules">
-                <ActionRow
-                    icon="key"
-                    label={managedBusy ? "Working…" : "Replace token"}
-                    disabled={managedBusy}
-                    onclick={replaceToken}
-                />
-                <ActionRow
-                    icon="trash"
-                    tone="destructive"
-                    label="Delete setup"
-                    disabled={managedBusy}
-                    onclick={removeBot}
-                />
-            </div>
-            {#if managedError}<p class="note invalid-note">{managedError}</p>{/if}
-            <p class="note">
-                Telegram created this bot for me, so I can change its token
-                without @BotFather. Deleting removes what it forwards from here;
-                the bot itself is only ever deleted in @BotFather.
-            </p>
+                <Heading title="This bot" />
+                <Card>
+                    <Row
+                        label={managedBusy ? "Working…" : "Replace token"}
+                        disabled={managedBusy}
+                        onclick={replaceToken}
+                    >
+                        {#snippet leading()}<Icon name="key" size={22} />{/snippet}
+                    </Row>
+                    <Row
+                        label="Delete setup"
+                        tone="danger"
+                        disabled={managedBusy}
+                        onclick={removeBot}
+                    >
+                        {#snippet leading()}<Icon name="trash" size={22} />{/snippet}
+                    </Row>
+                </Card>
+                {#if managedError}<Note tone="danger">{managedError}</Note>{/if}
+                <Note>
+                    Telegram created this bot for me, so I can replace its token
+                    without @BotFather. Deleting removes its setup from here;
+                    only @BotFather can delete the bot itself.
+                </Note>
             </div>
         {/if}
 
-        <h2 class="section-title">Hand it over</h2>
-        <div class="card">
-            <input
-                class="input {/^-?\d+$/.test(input.trim()) ? 'mono' : ''} {error
-                    ? 'invalid'
-                    : ''}"
-                type="text"
+        <Heading title="Hand it over" />
+        <Card>
+            <Field
                 bind:value={input}
                 placeholder="New owner's user id"
-                autocapitalize="off"
-                autocorrect="off"
-                spellcheck="false"
+                mono={/^-?\d+$/.test(input.trim())}
             />
-        </div>
-        {#if error}<p class="note invalid-note">{error}</p>{/if}
-        <p class="note">
-            Telegram only lets bots find people by numeric id — a @username will
-            not work. Ask them to open this bot and tap Settings; the page shows
-            them their id.
-        </p>
+        </Card>
+        {#if error}<Note tone="danger">{error}</Note>{/if}
+        <Note>
+            Bots can only find people by numeric id, so a @username will not
+            work. Ask them to open this bot's settings: the page shows their id.
+        </Note>
 
-        <div class="actions-stack">
-            <button
-                type="button"
-                class="btn danger"
-                disabled={!input.trim() || busy}
-                onclick={handOver}
-            >
-                {busy ? "Handing over…" : "Hand over"}
-            </button>
-        </div>
-        <p class="note">
-            You lose access the moment this goes through, and only the new owner can
-            hand it back.
-        </p>
+        <Button
+            label={busy ? "Handing over…" : "Hand over"}
+            tone="danger"
+            disabled={!input.trim() || busy}
+            onclick={handOver}
+        />
+        <Note>
+            You lose access the moment this goes through, and only the new owner
+            can hand it back.
+        </Note>
     {/if}
-</Page>
+</Screen>
 
 <style>
-/* slide clips the wrapper, so the first child's margin cannot collapse
-   through it: the wrapper owns that gap instead. */
+/* The wrapper stands between Screen's body and these, so it repeats the
+   body's gutter and rhythm for them. Edge to edge itself: slide clips it. */
 .reveal {
-    margin-top: 24px;
+    margin-inline: 0;
 }
-
-.reveal > :first-child {
-    margin-top: 0;
+.reveal > :global(*) {
+    margin-inline: var(--ui-gutter);
+}
+.reveal > :global(.ui-heading) {
+    margin-bottom: 0;
+}
+.reveal > :global(.ui-heading + *) {
+    margin-top: 10px;
+}
+.reveal > :global(.ui-note) {
+    margin-top: 8px;
 }
 </style>

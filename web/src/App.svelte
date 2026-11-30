@@ -2,8 +2,6 @@
 import { tick } from "svelte";
 import * as api from "./lib/api";
 import { ApiError } from "./lib/api";
-import Dialog from "./lib/components/Dialog.svelte";
-import { ask, dialog } from "./lib/dialog.svelte";
 import { run } from "./lib/haptics";
 import {
     back,
@@ -21,12 +19,25 @@ import Clone from "./lib/screens/Clone.svelte";
 import Help from "./lib/screens/Help.svelte";
 import NoAccess from "./lib/screens/NoAccess.svelte";
 import Owner from "./lib/screens/Owner.svelte";
+import PickChats from "./lib/screens/PickChats.svelte";
 import RouteEditor from "./lib/screens/RouteEditor.svelte";
 import Routes from "./lib/screens/Routes.svelte";
-import { backButton, botId, close, init, onBackButton } from "./lib/telegram";
+import { cached, forget, remember } from "./lib/snapshot";
+import {
+    backButton,
+    botId,
+    close,
+    init,
+    isPicking,
+    onBackButton,
+    onReturn,
+    webApp
+} from "./lib/telegram";
 import type { Route, RouteConfig } from "./lib/types";
+import { ask } from "./lib/ui/confirm.svelte";
+import Dialog from "./lib/ui/Dialog.svelte";
 
-let routes = $state<Route[]>([]);
+let routes = $state<Route[]>(cached ?? []);
 let loading = $state(true);
 let error = $state("");
 
@@ -45,14 +56,23 @@ const editing = $derived.by(() => {
 });
 const pane = $derived(loc.name === "route" ? loc.pane : null);
 const manual = $derived(loc.name === "add");
+const picking = $derived(loc.name === "pick");
 
 /** Sheets sit over the settings screen, so it stays the page behind them. */
 const view = $derived(
-    loc.name === "route" || loc.name === "add" ? "settings" : loc.name
+    loc.name === "route" || loc.name === "add" || loc.name === "pick"
+        ? "settings"
+        : loc.name
 );
 let refreshing = $state(false);
 let starting = $state(false);
-// The picker is a reply keyboard, which a Mini App cannot render.
+// Telegram's chat list opens in the app where the client supports it; older
+// clients get it as a reply keyboard in the chat instead.
+function pick() {
+    if (webApp?.requestChat) go({ name: "pick" });
+    else startSetFlow();
+}
+
 async function startSetFlow() {
     starting = true;
     error = "";
@@ -86,6 +106,7 @@ async function refresh(route: Route) {
             () => api.refreshChatNames([route.sourceChatId, route.destChatId]),
             (r) => (r.failed ? "warning" : "success")
         );
+        generation++;
         routes = result.routes;
     } catch (e: any) {
         error = e.message;
@@ -159,19 +180,38 @@ $effect(() => {
     backButton(depth > 0);
 });
 
-// A fixed sheet, or a dialog, does not stop the document behind it scrolling.
+// What the next launch paints. Follows the state, not only the load: a save or
+// a delete would otherwise leave it a version behind.
 $effect(() => {
-    document.body.classList.toggle(
-        "sheet-open",
-        isOverlay(loc) || !!dialog.current
-    );
+    if (loaded) remember($state.snapshot(routes));
+});
+
+// Bumped by everything that writes `routes`, so a load answered after a save
+// or a delete cannot land on top of it.
+let generation = 0;
+
+// Coming back from the chat (a /set, a rename) leaves the list stale. A
+// picker's own return is its screen's to handle.
+let returning = false;
+onReturn(async () => {
+    if (!loaded || refreshing || returning || isPicking()) return;
+    returning = true;
+    try {
+        await load();
+    } finally {
+        returning = false;
+    }
 });
 
 async function load() {
-    loading = true;
+    // A cached list is already on screen: refresh it in place.
+    loading = !loaded && !cached;
     error = "";
+    const mine = ++generation;
     try {
-        routes = await api.listRoutes();
+        const fresh = await api.listRoutes();
+        if (mine !== generation) return;
+        routes = fresh;
         loaded = true;
         // Deep link to a route that has since been deleted.
         if (loc.name === "route") {
@@ -180,6 +220,8 @@ async function load() {
         }
     } catch (e: any) {
         if (e instanceof ApiError && e.status === 403) {
+            forget();
+            routes = [];
             // The URL should say which screen you are on.
             land({
                 name: e.reason === "unclaimed" ? "unclaimed" : "not-owner"
@@ -194,6 +236,7 @@ async function load() {
 
 async function save(patch: { config: RouteConfig; status?: string }) {
     const updated = await run(() => api.updateRoute(editing!.id, patch));
+    generation++;
     routes = routes.map((r) =>
         r.id === updated.id ? { ...r, ...updated } : r
     );
@@ -208,6 +251,7 @@ async function remove() {
     );
     if (!ok) return;
     await run(() => api.deleteRoute(editing!.id));
+    generation++;
     routes = routes.filter((r) => r.id !== editing!.id);
     editorDirty = false;
     back();
@@ -251,7 +295,7 @@ else loading = false;
         {error}
         {starting}
         onopen={(route) => go({ name: "route", id: route.id, pane: null })}
-        onpick={startSetFlow}
+        onpick={pick}
         onmanual={() => go({ name: "add" })}
         onhelp={() => go({ name: "help" })}
         onowner={() => go({ name: "owner" })}
@@ -284,24 +328,25 @@ else loading = false;
     <AddRoute
         onclose={back}
         oncreated={(route) => {
+            generation++;
             routes = [...routes, route];
             back();
         }}
     />
 {/if}
 
-<!-- One dialog for the app, last so it sits over every screen. -->
-{#if dialog.current}
-    <Dialog
-        title={dialog.current.title}
-        confirmLabel={dialog.current.confirmLabel}
-        oncancel={dialog.current.cancellable
-            ? () => dialog.current?.settle(false)
-            : undefined}
-        onconfirm={() => dialog.current?.settle(true)}
-    >
-        {#each dialog.current.body as paragraph}
-            <p>{paragraph}</p>
-        {/each}
-    </Dialog>
+{#if picking}
+    <PickChats
+        onclose={back}
+        oncreated={(route) => {
+            generation++;
+            routes = [...routes, route];
+            // Replaced rather than popped and pushed: the popstate would land
+            // after the push and undo it.
+            land({ name: "route", id: route.id, pane: null });
+        }}
+    />
 {/if}
+
+<!-- One dialog for the app, last so it sits over every screen. -->
+<Dialog />

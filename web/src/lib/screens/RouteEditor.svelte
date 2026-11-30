@@ -10,21 +10,31 @@ import {
     ruleIssue,
     statusLabel
 } from "$schema";
-import Hero from "../components/Hero.svelte";
-import Icon from "../components/Icon.svelte";
+import Deliveries from "../components/Deliveries.svelte";
 import RouteLink from "../components/RouteLink.svelte";
+import RoutePath from "../components/RoutePath.svelte";
 import RulePane from "../components/RulePane.svelte";
-import Segmented from "../components/Segmented.svelte";
-import Sheet from "../components/Sheet.svelte";
-import Switch from "../components/Switch.svelte";
-import { alert, ask } from "../dialog.svelte";
 import type { Pane } from "../router";
 import {
     type Route,
     type RouteConfig,
+    type Rule,
     relativeTime,
     withDefaults
 } from "../types";
+import Alert from "../ui/Alert.svelte";
+import Card from "../ui/Card.svelte";
+import { alert, ask } from "../ui/confirm.svelte";
+import HeaderAction from "../ui/HeaderAction.svelte";
+import Heading from "../ui/Heading.svelte";
+import Icon from "../ui/Icon.svelte";
+import IconButton from "../ui/IconButton.svelte";
+import Note from "../ui/Note.svelte";
+import Row from "../ui/Row.svelte";
+import Segmented from "../ui/Segmented.svelte";
+import Sheet from "../ui/Sheet.svelte";
+import StableText from "../ui/StableText.svelte";
+import Toggle from "../ui/Toggle.svelte";
 
 let {
     route,
@@ -48,25 +58,28 @@ let {
     refreshing: boolean;
 } = $props();
 
-// Seeded once, deliberately non-reactively: the parent keys this component on
-// route.id, so a different route remounts rather than reusing this state.
+// Seeded once: the parent keys this component on route.id, so a different
+// route remounts rather than reusing this state.
 let config = $state<RouteConfig>(untrack(() => withDefaults(route.config)));
 const openedActive = untrack(() => route.status === "active");
 let active = $state(openedActive);
 let saving = $state(false);
 
-// The baseline this screen opened with, so backing out can warn before
-// discarding edits. An empty box and an absent field are the same stored
-// config, so typing a character and deleting it is not an edit.
+// An empty box and an absent field are the same stored config, so typing a
+// character and deleting it is not an edit.
 const fingerprint = (config: RouteConfig, active: boolean) =>
     JSON.stringify({ config, active }, (_, v) => (v === "" ? undefined : v));
 
 const opened = untrack(() =>
     fingerprint(withDefaults(route.config), openedActive)
 );
-const dirty = $derived(fingerprint($state.snapshot(config), active) !== opened);
+const snapshot = $derived($state.snapshot(config));
+const dirty = $derived(fingerprint(snapshot, active) !== opened);
 
 $effect(() => ondirty(dirty));
+
+const changed = $derived(relativeTime(route.updatedAt));
+const delivered = $derived(relativeTime(route.lastForwardedAt ?? undefined));
 
 // Stopped by a failure, not paused by the owner.
 const stopped = $derived(isStopped(route.status));
@@ -84,13 +97,13 @@ const conflict = $derived(
     config.mode === "forward" && (transforms || config.removeButtons)
 );
 
-// Checked as you type, against the same schema the server saves with. A row
-// the user has not filled in yet is not an error — it is dropped on save.
-const badRules = $derived(
-    [...config.filters.whitelist, ...config.filters.blacklist].filter(
-        (r) => !isBlankRule(r) && ruleIssue(r)
-    ).length
-);
+// A row not filled in yet is not an error: it is dropped on save.
+const bad = (rules: Rule[]) =>
+    rules.filter((r) => !isBlankRule(r) && ruleIssue(r)).length;
+
+const badAllow = $derived(bad(config.filters.whitelist));
+const badBlock = $derived(bad(config.filters.blacklist));
+const badRules = $derived(badAllow + badBlock);
 const badReplacements = $derived(
     config.caption.replace.filter(
         (r) => !isBlankReplacement(r) && replacementIssue(r)
@@ -98,18 +111,17 @@ const badReplacements = $derived(
 );
 const incomplete = $derived(badRules + badReplacements > 0);
 
-// Deliberately leaves the status alone: resuming a paused destination would
-// start delivering messages, which is not what "reset the settings" implies.
-const isDefault = $derived(
-    JSON.stringify($state.snapshot(config)) === JSON.stringify(defaultConfig())
-);
+// Leaves the status alone: resuming a paused destination would start
+// delivering, which is not what "reset the settings" implies.
+const DEFAULTS = JSON.stringify(defaultConfig());
+const isDefault = $derived(JSON.stringify(snapshot) === DEFAULTS);
 
 async function reset() {
     const ok = await ask(
         "Reset to defaults?",
         [
-            "Every filter and caption rule on this destination is cleared, and delivery goes back to a plain copy.",
-            "Nothing is saved until you tap Save, so you can still back out."
+            "Every filter and text rule here is cleared, and messages go back to a plain copy.",
+            "Nothing is saved until you tap Save."
         ],
         "Reset"
     );
@@ -120,7 +132,7 @@ async function save() {
     saving = true;
     try {
         await onsave({
-            config: pruneConfig($state.snapshot(config) as RouteConfig),
+            config: pruneConfig(snapshot as RouteConfig),
             // Only when the switch moved: sending "paused" for an untouched
             // stopped route would overwrite why it stopped.
             ...(active === openedActive
@@ -148,220 +160,203 @@ const addedText = $derived(
 );
 </script>
 
+{#snippet modeHint()}
+    <StableText
+        active={config.mode}
+        options={{
+            copy: "Sent as a new message",
+            forward: "Shows “Forwarded from”"
+        }}
+    />
+{/snippet}
+
+{#snippet statusHint()}
+    <StableText
+        active={active ? "on" : stopped ? "stopped" : "paused"}
+        options={{
+            on: "New messages are copied to this destination",
+            stopped: "Stopped because sending failed",
+            paused: "Paused — nothing is sent to this destination"
+        }}
+    />
+{/snippet}
+
 {#snippet saveAction()}
-    <button
-        type="button"
-        class="pill accent"
+    <HeaderAction
+        label="Save"
+        prominent
         disabled={saving || conflict || incomplete}
         onclick={save}
     >
-        <Icon name={saving ? "spinner" : "check"} size={16} spin={saving} />
-        Save
-    </button>
+        {#snippet leading()}
+            <Icon name={saving ? "spinner" : "check"} size={16} />
+        {/snippet}
+    </HeaderAction>
 {/snippet}
 
 <Sheet title="Destination" onback={onclose} action={saveAction}>
-    <Hero
-        icon="forward"
-        muted={!active}
-        title={String(route.destName || route.destChatId)}
-    >
-        {#if active}
-            Receiving new messages from
-            <b>{route.sourceName || route.sourceChatId}</b>
+    <RoutePath
+        sourceChatId={route.sourceChatId}
+        sourceName={route.sourceName}
+        destChatId={route.destChatId}
+        destName={String(route.destName || route.destChatId)}
+        tone={openedActive ? "on" : stopped ? "bad" : "off"}
+    />
+    {@const from = route.sourceName || route.sourceChatId}
+    {@const to = route.destName || route.destChatId}
+    <p class="lede">
+        {#if openedActive}
+            Every new message in <b>{from}</b> is copied to <b>{to}</b>.
         {:else if stopped}
-            Stopped — {statusLabel(route.status)}
+            {statusLabel(route.status)} — nothing goes from <b>{from}</b> to
+            <b>{to}</b>.
         {:else}
-            Paused — nothing is being sent here
+            Paused — nothing goes from <b>{from}</b> to <b>{to}</b>.
         {/if}
-    </Hero>
+    </p>
 
-    <div class="section-head">
-        <h2 class="section-title">Route</h2>
-        <!-- Two chats, so one tap costs two getChat calls at most. -->
-        <button
-            type="button"
-            class="icon-btn"
-            aria-label="Refresh chat names"
-            disabled={refreshing}
-            onclick={onrefresh}
-        >
-            <Icon
+    <Heading title="Route">
+        {#snippet trailing()}
+            <!-- Two chats, so one tap costs two getChat calls at most. -->
+            <IconButton
                 name={refreshing ? "spinner" : "refresh"}
-                size={17}
-                spin={refreshing}
+                label="Refresh chat names"
+                disabled={refreshing}
+                onclick={onrefresh}
             />
-        </button>
-    </div>
+        {/snippet}
+    </Heading>
     <RouteLink
         sourceChatId={route.sourceChatId}
         sourceName={route.sourceName}
         routes={[route]}
     />
-    {#if route.updatedAt}
-        <p class="note">Last changed {relativeTime(route.updatedAt)}.</p>
+    {#if changed}
+        <Note>Changed {changed}</Note>
     {/if}
 
-    <h2 class="section-title">Status</h2>
     {#if stopped}
-        <p class="banner">
+        <Alert>
             I stopped this forward: {statusLabel(route.status)}. Fix it in
-            Telegram, then turn it back on — I check again before resuming.
-        </p>
+            Telegram, then switch it back on — I check again before resuming.
+        </Alert>
     {/if}
-    <div class="card">
-        <Switch
-            bind:checked={active}
-            label="Forwarding active"
-            sub={active
-                ? "New messages are copied to this destination"
-                : stopped
-                  ? "Stopped after a delivery failure"
-                  : "Paused — nothing is sent to this destination"}
-        />
-        <div class="row">
-            <span class="grow">
-                <span class="row-label">
-                    {route.forwarded
-                        ? `Last delivery ${relativeTime(route.lastForwardedAt ?? undefined)}`
-                        : "No deliveries yet"}
-                </span>
-                {#if route.forwarded}
-                    <span class="sub">
-                        {route.forwarded.toLocaleString()} forwarded in total
-                    </span>
-                {/if}
-            </span>
-        </div>
-    </div>
 
-    <h2 class="section-title">Delivery</h2>
-    <div class="card">
-        <div class="row">
-            <div class="grow">
-                <div class="row-label">Mode</div>
-                <div class="sub">
-                    {config.mode === "copy"
-                        ? "Sent as a new message, no attribution"
-                        : "Shows “Forwarded from”"}
-                </div>
-            </div>
-            <Segmented
-                bind:value={config.mode}
-                options={[
-                    { value: "copy", label: "Copy" },
-                    { value: "forward", label: "Forward" }
-                ]}
-            />
-        </div>
-        <Switch
-            bind:checked={config.protectContent}
-            label="Protect content"
-            sub="Recipients cannot forward or save"
-        />
-        <Switch
-            bind:checked={config.silent}
-            label="Send silently"
-            sub="Arrives without a notification sound"
-        />
-        <Switch
-            bind:checked={config.removeButtons}
-            label="Remove buttons"
-            sub="Drop inline buttons from the original message"
-        />
-    </div>
+    <Heading title="Status" />
+    <Card>
+        <Row label="Forwarding active">
+            {#snippet detail()}{@render statusHint()}{/snippet}
+            {#snippet trailing()}<Toggle bind:checked={active} label="Forwarding active" />{/snippet}
+        </Row>
+        <Deliveries forwarded={route.forwarded} last={delivered} />
+    </Card>
+
+    <Heading title="Delivery" />
+    <Card>
+        <Row label="How to send">
+            {#snippet detail()}{@render modeHint()}{/snippet}
+            {#snippet trailing()}
+                <Segmented
+                    bind:value={config.mode}
+                    options={[
+                        { value: "copy", label: "Copy" },
+                        { value: "forward", label: "Forward" }
+                    ]}
+                />
+            {/snippet}
+        </Row>
+        <Row label="Restrict saving" description="Nobody can save the media or copy the text">
+            {#snippet trailing()}<Toggle bind:checked={config.protectContent} label="Restrict saving" />{/snippet}
+        </Row>
+        <Row label="Send silently" description="Arrives without a notification sound">
+            {#snippet trailing()}<Toggle bind:checked={config.silent} label="Send silently" />{/snippet}
+        </Row>
+        <Row label="Remove buttons" description="Drop the buttons under the original message">
+            {#snippet trailing()}<Toggle bind:checked={config.removeButtons} label="Remove buttons" />{/snippet}
+        </Row>
+    </Card>
 
     {#if conflict}
-        <p class="banner">
-            Forward mode relays the original message untouched, so it cannot
-            change captions or remove buttons. Switch to Copy, or clear those
-            options.
-        </p>
+        <Alert>
+            Forward sends the original as it is, so it cannot change the text
+            or drop buttons. Switch to Copy, or turn those off.
+        </Alert>
     {/if}
 
-    <h2 class="section-title">Filters</h2>
-    <div class="card inset-rules">
-        <button type="button" class="row" onclick={() => onpane("allow")}>
-            <span class="icon"><Icon name="allow" /></span>
-            <span class="grow"><span class="row-label">Allow only</span></span>
-            <span
-                class="row-value"
-                class:invalid-value={config.filters.whitelist.some((r) =>
-                    ruleIssue(r)
-                )}>{count(config.filters.whitelist.length)}</span
-            >
-            <span class="chevron" aria-hidden="true">›</span>
-        </button>
-        <button type="button" class="row" onclick={() => onpane("block")}>
-            <span class="icon"><Icon name="block" /></span>
-            <span class="grow"><span class="row-label">Never forward</span></span>
-            <span
-                class="row-value"
-                class:invalid-value={config.filters.blacklist.some((r) =>
-                    ruleIssue(r)
-                )}>{count(config.filters.blacklist.length)}</span
-            >
-            <span class="chevron" aria-hidden="true">›</span>
-        </button>
-    </div>
-    <p class="note">
+    <Heading title="Filters" />
+    <Card>
+        <Row
+            label="Allow only"
+            value={count(config.filters.whitelist.length)}
+            valueTone={badAllow ? "danger" : ""}
+            chevron
+            onclick={() => onpane("allow")}
+        >
+            {#snippet leading()}<Icon name="allow" size={22} />{/snippet}
+        </Row>
+        <Row
+            label="Never forward"
+            value={count(config.filters.blacklist.length)}
+            valueTone={badBlock ? "danger" : ""}
+            chevron
+            onclick={() => onpane("block")}
+        >
+            {#snippet leading()}<Icon name="block" size={22} />{/snippet}
+        </Row>
+    </Card>
+    <Note>
         With no allow rules everything gets through. Blocking always wins.
-    </p>
+    </Note>
 
-    <h2 class="section-title">Caption</h2>
-    <div class="card">
-        <Switch
-            bind:checked={config.caption.strip}
-            label="Remove caption"
-            sub="Send the media with no text at all"
-        />
+    <Heading title="Caption" />
+    <Card>
+        <Row label="Remove caption" description="Send the media with no text at all">
+            {#snippet trailing()}<Toggle bind:checked={config.caption.strip} label="Remove caption" />{/snippet}
+        </Row>
         {#if !config.caption.strip}
-            <Switch bind:checked={config.caption.removeLinks} label="Remove links" />
-            <Switch
-                bind:checked={config.caption.removeMentions}
-                label="Remove @mentions"
-            />
+            <Row label="Remove links">
+                {#snippet trailing()}<Toggle bind:checked={config.caption.removeLinks} label="Remove links" />{/snippet}
+            </Row>
+            <Row label="Remove @mentions">
+                {#snippet trailing()}<Toggle bind:checked={config.caption.removeMentions} label="Remove @mentions" />{/snippet}
+            </Row>
         {/if}
-    </div>
+    </Card>
 
     {#if !config.caption.strip}
-        <div class="card inset-rules">
-            <button type="button" class="row" onclick={() => onpane("text")}>
-                <span class="icon"><Icon name="keyword" /></span>
-                <span class="grow">
-                    <span class="row-label">Added text</span>
-                </span>
-                <span class="row-value">{addedText}</span>
-                <span class="chevron" aria-hidden="true">›</span>
-            </button>
-        </div>
-        <p class="note">
+        <Card>
+            <Row
+                label="Added text"
+                value={addedText}
+                chevron
+                onclick={() => onpane("text")}
+            >
+                {#snippet leading()}<Icon name="keyword" size={22} />{/snippet}
+            </Row>
+        </Card>
+        <Note>
             Your own text above and below the caption, each on its own line.
-        </p>
+        </Note>
 
-        <div class="card inset-rules">
-            <button type="button" class="row" onclick={() => onpane("replace")}>
-                <span class="icon"><Icon name="replace" /></span>
-                <span class="grow">
-                    <span class="row-label">Find and replace</span>
-                </span>
-                <span
-                    class="row-value"
-                    class:invalid-value={badReplacements > 0}
-                >
-                    {count(config.caption.replace.length)}
-                </span>
-                <span class="chevron" aria-hidden="true">›</span>
-            </button>
-        </div>
-        <p class="note">
+        <Card>
+            <Row
+                label="Find and replace"
+                value={count(config.caption.replace.length)}
+                valueTone={badReplacements ? "danger" : ""}
+                chevron
+                onclick={() => onpane("replace")}
+            >
+                {#snippet leading()}<Icon name="replace" size={22} />{/snippet}
+            </Row>
+        </Card>
+        <Note>
             Bold, links and other formatting are kept and re-aligned around your
             edits.
-        </p>
+        </Note>
     {/if}
 
     {#if incomplete}
-        <p class="banner">
+        <Alert>
             {#if badRules}
                 {badRules === 1 ? "A rule needs" : `${badRules} rules need`}
                 finishing.
@@ -371,49 +366,63 @@ const addedText = $derived(
                     ? "A replacement needs"
                     : `${badReplacements} replacements need`} finishing.
             {/if}
-        </p>
+        </Alert>
     {/if}
 
+    <Card>
+        <Row
+            label="Try your rules"
+            description="Preview a message before saving"
+            chevron
+            onclick={() => onpane("test")}
+        >
+            {#snippet leading()}<Icon name="tryout" size={22} />{/snippet}
+        </Row>
+    </Card>
 
-
-    <h2 class="section-title">Actions</h2>
-    <div class="card inset-rules">
-        <button
-            type="button"
-            class="row accent"
+    <Heading title="Actions" />
+    <Card>
+        <Row
+            label="Save changes"
+            tone="accent"
             disabled={saving || conflict || incomplete}
             onclick={save}
         >
-            <span class="icon">
-                <Icon name={saving ? "spinner" : "check"} spin={saving} />
-            </span>
-            <span class="grow">
-                <span class="row-label">Save changes</span>
-            </span>
-        </button>
-        <button
-            type="button"
-            class="row"
+            {#snippet leading()}
+                <Icon name={saving ? "spinner" : "check"} size={22} />
+            {/snippet}
+        </Row>
+        <Row
+            label="Reset to defaults"
             disabled={isDefault || saving}
             onclick={reset}
         >
-            <span class="icon"><Icon name="undo" /></span>
-            <span class="grow">
-                <span class="row-label">Reset to defaults</span>
-            </span>
-        </button>
-        <button type="button" class="row destructive" onclick={ondelete}>
-            <span class="icon"><Icon name="trash" /></span>
-            <span class="grow">
-                <span class="row-label">Delete this destination</span>
-            </span>
-        </button>
-    </div>
-    <p class="note">
-    Deleting leaves the source forwarding to its other destinations.
-    </p>
+            {#snippet leading()}<Icon name="undo" size={22} />{/snippet}
+        </Row>
+        <Row label="Delete this destination" tone="danger" onclick={ondelete}>
+            {#snippet leading()}<Icon name="trash" size={22} />{/snippet}
+        </Row>
+    </Card>
+    <Note>Deleting leaves the source forwarding to its other destinations.</Note>
 </Sheet>
 
 {#if pane}
-    <RulePane {pane} bind:config onclose={() => onpane(null)} />
+    <RulePane
+        {pane}
+        bind:config
+        from={String(route.sourceName || route.sourceChatId)}
+        onclose={() => onpane(null)}
+    />
 {/if}
+
+<style>
+.lede {
+    margin: -6px auto 0;
+    max-width: min(18rem, 100% - 2.5rem);
+    text-align: center;
+    text-wrap: balance;
+    font-size: var(--ui-note);
+    line-height: 1.4;
+    color: var(--ui-muted);
+}
+</style>

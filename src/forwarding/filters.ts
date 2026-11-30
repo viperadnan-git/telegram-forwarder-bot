@@ -80,11 +80,26 @@ export function matches(rule: Rule, msg: Message): boolean {
     }
 }
 
+/** The decision and the rule that made it; the Mini App's tester shows both. */
+export type Verdict = {
+    pass: boolean;
+    list?: "allow" | "block";
+    rule?: Rule;
+};
+
 /** Deny wins; an empty config forwards everything. */
-export function passes(config: RouteConfig, msg: Message): boolean {
+export function explain(config: RouteConfig, msg: Message): Verdict {
     const { whitelist, blacklist } = config.filters;
 
-    if (blacklist.some((rule) => matches(rule, msg))) return false;
-    if (whitelist.length === 0) return true;
-    return whitelist.some((rule) => matches(rule, msg));
+    const denied = blacklist.find((rule) => matches(rule, msg));
+    if (denied) return { pass: false, list: "block", rule: denied };
+    if (whitelist.length === 0) return { pass: true };
+
+    const allowed = whitelist.find((rule) => matches(rule, msg));
+    return allowed
+        ? { pass: true, list: "allow", rule: allowed }
+        : { pass: false, list: "allow" };
 }
+
+export const passes = (config: RouteConfig, msg: Message) =>
+    explain(config, msg).pass;

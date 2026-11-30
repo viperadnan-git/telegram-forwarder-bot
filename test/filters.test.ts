@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { Message } from "grammy/types";
 import type { Rule } from "../src/config";
 import { parseConfig } from "../src/config";
-import { matches, mediaKind, passes } from "../src/forwarding/filters";
+import { explain, matches, mediaKind, passes } from "../src/forwarding/filters";
 
 const msg = (over: Partial<Message> = {}) =>
     ({
@@ -258,5 +258,43 @@ describe("sender username normalisation", () => {
             }
         });
         expect(passes(config, msg)).toBe(true);
+    });
+});
+
+describe("explain", () => {
+    const kw = (value: string) => ({ type: "keyword", value });
+
+    test("names the block rule that dropped it, even past an allow", () => {
+        const config = cfg({
+            whitelist: [kw("sale")],
+            blacklist: [kw("spam")]
+        });
+        const v = explain(config, msg({ text: "sale spam" }));
+        expect(v.pass).toBe(false);
+        expect(v.list).toBe("block");
+        expect(v.rule).toMatchObject({ value: "spam" });
+    });
+
+    test("names the allow rule that let it through", () => {
+        const v = explain(
+            cfg({ whitelist: [kw("sale")] }),
+            msg({ text: "sale" })
+        );
+        expect(v).toMatchObject({ pass: true, list: "allow" });
+        expect(v.rule).toMatchObject({ value: "sale" });
+    });
+
+    test("no allow rule matching is a drop with no rule to name", () => {
+        const v = explain(
+            cfg({ whitelist: [kw("sale")] }),
+            msg({ text: "hi" })
+        );
+        expect(v).toEqual({ pass: false, list: "allow" });
+    });
+
+    test("no rules at all passes with nothing to name", () => {
+        expect(explain(parseConfig({}), msg({ text: "hi" }))).toEqual({
+            pass: true
+        });
     });
 });

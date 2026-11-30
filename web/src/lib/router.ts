@@ -1,4 +1,4 @@
-export type Pane = "allow" | "block" | "replace" | "text";
+export type Pane = "allow" | "block" | "replace" | "text" | "test";
 
 export type Loc =
     | {
@@ -9,7 +9,8 @@ export type Loc =
               | "not-owner"
               | "unclaimed"
               | "clone"
-              | "add";
+              | "add"
+              | "pick";
       }
     | { name: "route"; id: string; pane: Pane | null };
 
@@ -20,10 +21,11 @@ const TOP = [
     "not-owner",
     "unclaimed",
     "clone",
-    "add"
+    "add",
+    "pick"
 ] as const;
 
-const PANES: readonly string[] = ["allow", "block", "replace", "text"];
+const PANES: readonly string[] = ["allow", "block", "replace", "text", "test"];
 
 export function parse(path: string = location.pathname): Loc {
     const parts = path
@@ -59,7 +61,10 @@ export function href(loc: Loc): string {
 }
 
 export const needsRoutes = (loc: Loc) =>
-    loc.name === "settings" || loc.name === "add" || loc.name === "route";
+    loc.name === "settings" ||
+    loc.name === "add" ||
+    loc.name === "pick" ||
+    loc.name === "route";
 
 /**
  * Overlays are fixed sheets with their own scroll container, so they open at
@@ -67,7 +72,7 @@ export const needsRoutes = (loc: Loc) =>
  * shares the document scroll and has to be managed.
  */
 export const isOverlay = (loc: Loc) =>
-    loc.name === "route" || loc.name === "add";
+    loc.name === "route" || loc.name === "add" || loc.name === "pick";
 
 // The browser cannot restore scroll for content it did not navigate to, so the
 // router owns it: each entry remembers where its screen was left.

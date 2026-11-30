@@ -16,12 +16,18 @@
         "allowJs": true,
         "checkJs": true,
         "moduleDetection": "force",
-        "paths": { "$schema": ["../src/schema.ts"] }
+        "paths": {
+            "$schema": ["../src/schema.ts"],
+            "$filters": ["../src/forwarding/filters.ts"],
+            "$transforms": ["../src/forwarding/transforms.ts"]
+        }
     },
     "include": [
         "src/**/*.ts",
         "src/**/*.js",
         "src/**/*.svelte",
-        "../src/schema.ts"
+        "../src/schema.ts",
+        "../src/forwarding/filters.ts",
+        "../src/forwarding/transforms.ts"
     ]
 }

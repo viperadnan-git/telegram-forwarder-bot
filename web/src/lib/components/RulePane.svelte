@@ -1,17 +1,29 @@
 <script lang="ts">
 import type { Pane } from "../router";
 import type { RouteConfig } from "../types";
-import Hero from "./Hero.svelte";
+import ActionBar from "../ui/ActionBar.svelte";
+import Card from "../ui/Card.svelte";
+import Heading from "../ui/Heading.svelte";
+import Hero from "../ui/Hero.svelte";
+import Icon from "../ui/Icon.svelte";
+import Note from "../ui/Note.svelte";
+import Sheet from "../ui/Sheet.svelte";
+import Textarea from "../ui/Textarea.svelte";
 import ReplaceList from "./ReplaceList.svelte";
 import RuleList from "./RuleList.svelte";
-import Sheet from "./Sheet.svelte";
-import TextArea from "./TextArea.svelte";
 
 let {
     pane,
     config = $bindable(),
+    from,
     onclose
-}: { pane: Pane; config: RouteConfig; onclose: () => void } = $props();
+}: {
+    pane: Pane;
+    config: RouteConfig;
+    /** The source's name, for a forward's "Forwarded from" line. */
+    from: string;
+    onclose: () => void;
+} = $props();
 
 const META: Record<Pane, { title: string; icon: string; lede: string }> = {
     allow: {
@@ -33,31 +45,49 @@ const META: Record<Pane, { title: string; icon: string; lede: string }> = {
         title: "Added text",
         icon: "keyword",
         lede: "Text of your own around the caption. Each part goes on its own line."
+    },
+    test: {
+        title: "Try your rules",
+        icon: "tryout",
+        lede: "Run a message past this destination's rules, including edits you have not saved yet."
     }
 };
 
 const meta = $derived(META[pane]);
 </script>
 
-<Sheet title={meta.title} onback={onclose}>
-    <Hero icon={meta.icon} title={meta.title}>{meta.lede}</Hero>
+{#snippet done()}
+    <ActionBar label="Done" onclick={onclose} />
+{/snippet}
 
-    {#if pane === "text"}
-        <h2 class="section-title">Around the caption</h2>
-        <div class="card">
-            <TextArea
+<Sheet title={meta.title} onback={onclose} footer={done}>
+    <Hero title={meta.title}>
+        {#snippet glyph()}<Icon name={meta.icon} size={46} stroke={1.6} />{/snippet}
+        {#snippet lede()}{meta.lede}{/snippet}
+    </Hero>
+
+    {#if pane === "test"}
+        <!-- Loaded on open: it carries the regex engine, most of the app's
+             weight, which no other screen needs. -->
+        {#await import("./RuleTester.svelte") then { default: RuleTester }}
+            <RuleTester {config} {from} />
+        {/await}
+    {:else if pane === "text"}
+        <Heading title="Around the caption" />
+        <Card>
+            <Textarea
                 bind:value={config.caption.prepend}
                 placeholder="Line above the caption"
             />
-            <TextArea
+            <Textarea
                 bind:value={config.caption.append}
                 placeholder="Line below the caption"
             />
-        </div>
-        <p class="note">
-            Spacing is kept exactly as you type it, so blank lines and indents
-            survive. Leave a box empty to add nothing there.
-        </p>
+        </Card>
+        <Note>
+            Spacing is kept exactly as you type it. Leave a box empty to add
+            nothing there.
+        </Note>
     {:else if pane === "replace"}
         <ReplaceList bind:rules={config.caption.replace} />
     {:else if pane === "allow"}
@@ -65,8 +95,4 @@ const meta = $derived(META[pane]);
     {:else}
         <RuleList bind:rules={config.filters.blacklist} />
     {/if}
-
-    <div class="actions-stack">
-        <button type="button" class="btn" onclick={onclose}>Done</button>
-    </div>
 </Sheet>

@@ -4,12 +4,20 @@ import { prefersReducedMotion } from "svelte/motion";
 import { slide } from "svelte/transition";
 import { tokenIssue } from "$schema";
 import * as api from "../api";
-import Avatar from "../components/Avatar.svelte";
-import BackBar from "../components/BackBar.svelte";
-import Hero from "../components/Hero.svelte";
-import Page from "../components/Page.svelte";
+import Steps from "../components/Steps.svelte";
 import { run } from "../haptics";
 import { botId, close, openTelegramLink } from "../telegram";
+import Alert from "../ui/Alert.svelte";
+import Avatar from "../ui/Avatar.svelte";
+import Button from "../ui/Button.svelte";
+import Card from "../ui/Card.svelte";
+import Field from "../ui/Field.svelte";
+import Heading from "../ui/Heading.svelte";
+import Hero from "../ui/Hero.svelte";
+import Icon from "../ui/Icon.svelte";
+import Note from "../ui/Note.svelte";
+import Row from "../ui/Row.svelte";
+import Screen from "../ui/Screen.svelte";
 
 // One field covers both paths: a token that is already running here hands that
 // bot back to whoever holds the token, so reclaiming needs no separate flow.
@@ -90,7 +98,7 @@ const steps = [
     },
     {
         title: "Copy the token",
-        body: "It replies with a line like 123456789:AA-Hh… That is the token."
+        body: "It replies with a line like 123456789:AA-Hh…, which is the token."
     },
     {
         title: "Paste it above",
@@ -99,200 +107,153 @@ const steps = [
 ];
 </script>
 
-<Page footer>
-    {#if !claimed}
-        <BackBar {onback} label={backLabel} />
-    {/if}
+{#snippet botRow(bot: api.BotInfo, detail: string)}
+    <Card>
+        <Row label={bot.firstName} description={detail} strong>
+            {#snippet leading()}
+                {#if bot.photo}
+                    <img class="photo" src={bot.photo} alt="" />
+                {:else}
+                    <Avatar
+                        chatId={bot.id}
+                        name={bot.firstName}
+                        size="var(--ui-avatar)"
+                    />
+                {/if}
+            {/snippet}
+        </Row>
+    </Card>
+{/snippet}
 
-    <Hero
-        icon="key"
-        photo={claimed?.bot.photo}
-        title={claimed ? "All yours" : "Your own bot"}
-    >
-        {#if claimed}
-            Your own bot is running.
-        {:else}
-            Your own bot runs the same forwarding here, with its own chats and
-            rules. It takes about a minute.
-        {/if}
+<Screen onback={claimed ? undefined : onback} {backLabel} title="Your own bot" credit>
+    <Hero title={claimed ? "All yours" : "Your own bot"}>
+        {#snippet glyph()}
+            {#if claimed?.bot.photo}
+                <img class="photo hero" src={claimed.bot.photo} alt="" />
+            {:else}
+                <Icon name="key" size={46} stroke={1.6} />
+            {/if}
+        {/snippet}
+        {#snippet lede()}
+            {#if claimed}
+                Your own bot is running.
+            {:else}
+                It runs the same forwarding here, with its own chats and rules.
+                It takes about a minute.
+            {/if}
+        {/snippet}
     </Hero>
 
     {#if claimed}
-        <div class="card">
-            <div class="row">
-                {#if claimed.bot.photo}
-                    <img class="avatar-sm" src={claimed.bot.photo} alt="" />
-                {:else}
-                    <Avatar
-                        chatId={claimed.bot.id}
-                        name={claimed.bot.firstName}
-                        size={38}
-                    />
-                {/if}
-                <span class="grow">
-                    <span class="row-label">{claimed.bot.firstName}</span>
-                    <span class="sub">@{claimed.bot.username}</span>
-                </span>
-            </div>
-        </div>
-        <p class="note">
+        {@render botRow(claimed.bot, `@${claimed.bot.username}`)}
+        <Note>
             {claimed.alreadyRunning
                 ? "It was already running here, so its forwarding is untouched."
                 : "Open it and send /settings to choose what it forwards."}
-        </p>
-
-        <div class="actions-stack">
-            <button
-                type="button"
-                class="btn"
+        </Note>
+        <div class="stack">
+            <Button
+                label="Open @{claimed.bot.username}"
                 onclick={() =>
                     openTelegramLink(`https://t.me/${claimed?.bot.username}`)}
-            >
-                Open @{claimed.bot.username}
-            </button>
-            <button type="button" class="btn secondary" onclick={close}>
-                Back to the chat
-            </button>
+            />
+            <Button label="Back to the chat" tone="quiet" onclick={close} />
         </div>
     {:else if found}
-        <h2 class="section-title">Confirm</h2>
-        <div class="card">
-            <div class="row">
-                {#if found.photo}
-                    <img class="avatar-sm" src={found.photo} alt="" />
-                {:else}
-                    <Avatar
-                        chatId={found.id}
-                        name={found.firstName}
-                        size={38}
-                    />
-                {/if}
-                <span class="grow">
-                    <span class="row-label">{found.firstName}</span>
-                    <span class="sub">@{found.username} · {found.id}</span>
-                </span>
-            </div>
-        </div>
-        <p class="note">
+        <Heading title="Confirm" />
+        {@render botRow(found, `@${found.username} · ${found.id}`)}
+        <Note>
             Confirm and this bot becomes yours, owned by your Telegram account.
-        </p>
-
-        <div class="actions-stack">
-            <button
-                type="button"
-                class="btn"
+        </Note>
+        {#if error}<Alert>{error}</Alert>{/if}
+        <div class="stack">
+            <Button
+                label={claiming ? "Setting it up…" : "Make it mine"}
                 disabled={claiming}
                 onclick={confirm}
-            >
-                {claiming ? "Setting it up…" : "Make it mine"}
-            </button>
-            <button
-                type="button"
-                class="btn secondary"
+            />
+            <Button
+                label="Use a different token"
+                tone="quiet"
                 onclick={() => {
                     found = null;
                     error = "";
                 }}
-            >
-                Use a different token
-            </button>
+            />
         </div>
-
-        {#if error}<p class="banner">{error}</p>{/if}
     {:else}
         {#if newBotLink}
             <div
                 class="reveal"
                 transition:slide={{ duration: ms(260), easing: cubicOut }}
             >
-            <div class="actions-stack">
-                <button
-                    type="button"
-                    class="btn"
+                <Button
+                    label="Create your own bot"
                     onclick={() => {
-                        // Telegram takes over; left open, the app spins behind
-                        // its panel.
+                        // Telegram takes over; left open, the app spins
+                        // behind its panel.
                         openTelegramLink(newBotLink!);
                         close();
                     }}
-                >
-                    Create your own bot
-                </button>
-            </div>
-            <p class="note">
-                Telegram asks you for a name, creates the bot and hands it
-                straight to me. It then messages you here when it is ready.
-            </p>
+                />
+                <Note>
+                    Telegram asks you for a name, creates the bot and hands it
+                    to me. I message you here when it is ready.
+                </Note>
             </div>
         {/if}
 
-        <h2 class="section-title">Bot token</h2>
-        <div class="card">
-            <input
-                class="input mono {issue ? 'invalid' : ''}"
-                type="text"
-                bind:value={token}
-                placeholder="Enter bot token"
-                autocapitalize="off"
-                autocorrect="off"
-                spellcheck="false"
-            />
-        </div>
-        {#if issue}<p class="note invalid-note">{issue}</p>{/if}
-        <p class="note">
+        <Heading title="Bot token" />
+        <Card>
+            <Field bind:value={token} placeholder="Paste the bot token" mono />
+        </Card>
+        {#if issue}<Note tone="danger">{issue}</Note>{/if}
+        <Note>
             {newBotLink
-                ? "Paste the token of a bot you made yourself. It is checked with Telegram and never stored — and if this bot is already running here, pasting its token takes it back."
-                : "Checked with Telegram and never stored. If you created this bot, pasting its token takes it back."}
-        </p>
-
-        <div class="actions-stack">
-            <button
-                type="button"
-                class="btn {newBotLink ? 'secondary' : ''}"
-                disabled={!ready || checking}
-                onclick={check}
-            >
-                {checking ? "Checking…" : "Continue"}
-            </button>
-        </div>
-
-        {#if error}<p class="banner">{error}</p>{/if}
+                ? "For a bot you made yourself. It is checked with Telegram and never stored. If this bot already runs here, its token takes it back."
+                : "Checked with Telegram and never stored. If you created this bot, its token takes it back."}
+        </Note>
+        {#if error}<Alert>{error}</Alert>{/if}
+        <Button
+            label={checking ? "Checking…" : "Continue"}
+            tone={newBotLink ? "quiet" : "accent"}
+            disabled={!ready || checking}
+            onclick={check}
+        />
 
         {#if options && !newBotLink}
-        <h2 class="section-title">No bot yet?</h2>
-        <div class="card">
-            {#each steps as step, i}
-                <div class="row">
-                    <span class="step">{i + 1}</span>
-                    <div class="grow">
-                        <span class="row-label">{step.title}</span>
-                        <span class="sub">{step.body}</span>
-                    </div>
-                </div>
-            {/each}
-        </div>
-
-        <div class="actions-stack">
-            <button
-                type="button"
-                class="btn secondary"
+            <Heading title="No bot yet?" />
+            <Steps {steps} />
+            <Button
+                label="Open BotFather"
+                tone="quiet"
                 onclick={() => openTelegramLink("https://t.me/BotFather")}
-            >
-                Open BotFather
-            </button>
-        </div>
+            />
         {/if}
     {/if}
-</Page>
+</Screen>
 
 <style>
-/* slide clips the wrapper, so the first child's margin cannot collapse
-   through it: the wrapper owns that gap instead. */
-.reveal {
-    margin-top: 12px;
+.photo {
+    width: var(--ui-avatar);
+    height: var(--ui-avatar);
+    border-radius: 50%;
+    object-fit: cover;
 }
-
-.reveal > :first-child {
-    margin-top: 0;
+.photo.hero {
+    width: var(--ui-media);
+    height: var(--ui-media);
+}
+.stack {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ui-gap);
+}
+/* Edge to edge itself, since slide clips it; its children take the gutter. */
+.reveal {
+    margin-inline: 0;
+}
+.reveal > :global(*) {
+    margin-inline: var(--ui-gutter);
 }
 </style>

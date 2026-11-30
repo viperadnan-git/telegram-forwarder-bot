@@ -8,7 +8,12 @@ import { getBotById, newBotLinkFor } from "../bot";
 import { claimBot, describeBot } from "../clone";
 import { validateConfig } from "../config";
 import { checkChat, checkChatId } from "../forwarding/health";
-import { sourceKeyboard } from "../handlers/pick";
+import {
+    clearPicks,
+    preparePicker,
+    readPicks,
+    sourceKeyboard
+} from "../handlers/pick";
 import logger from "../lib/logger";
 import { chatTitle, resolveChat, resolveUser } from "../lib/utils";
 import { applyManaged, managedState } from "../managed";
@@ -185,6 +190,48 @@ export function createApiRouter(): Router {
 
             await db.setOwner(req.botId, result.chat.id);
             res.json({ ownerId: result.chat.id });
+        })
+    );
+
+    // Telegram's chat list, opened inside the app with WebApp.requestChat.
+    // The pick reaches the bot as chat_shared; the app reads it back here.
+    router.post(
+        "/pick/buttons",
+        asHandler(async (req, res) => {
+            const bot = getBotById(req.botId);
+            if (!bot) {
+                res.status(503).json({
+                    error: "Send a message to the bot, then try again."
+                });
+                return;
+            }
+            const role = req.body?.role === "source" ? "source" : "destination";
+            try {
+                res.json(
+                    await preparePicker(bot.api, req.botId, req.userId, role)
+                );
+            } catch (err: any) {
+                const why = err.description ?? err.message ?? "unknown error";
+                logger.warn(`Could not prepare the picker: ${why}`);
+                res.status(502).json({
+                    error: `Telegram would not open the chat list: ${why}`
+                });
+            }
+        })
+    );
+
+    router.get(
+        "/pick",
+        asHandler(async (req, res) => {
+            res.json(readPicks(req.botId, req.userId));
+        })
+    );
+
+    router.delete(
+        "/pick",
+        asHandler(async (req, res) => {
+            clearPicks(req.botId, req.userId);
+            res.status(204).end();
         })
     );
 

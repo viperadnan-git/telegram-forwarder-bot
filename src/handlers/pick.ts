@@ -1,5 +1,7 @@
+import type { Api } from "grammy";
 import type {
     ChatAdministratorRights,
+    KeyboardButton,
     ReplyKeyboardMarkup
 } from "grammy/types";
 import { type BotContext, miniAppUrl } from "../bot";
@@ -21,8 +23,16 @@ const REQUEST = {
     SOURCE_CHANNEL: 1,
     SOURCE_GROUP: 2,
     DEST_CHANNEL: 3,
-    DEST_GROUP: 4
+    DEST_GROUP: 4,
+    // Opened from the Mini App: the pick is recorded for the app to read back,
+    // not answered in the chat.
+    APP_SOURCE_CHANNEL: 11,
+    APP_SOURCE_GROUP: 12,
+    APP_DEST_CHANNEL: 13,
+    APP_DEST_GROUP: 14
 } as const;
+
+type Role = "source" | "destination";
 
 const PENDING_TTL_MS = 10 * 60 * 1000;
 
@@ -68,44 +78,50 @@ const adminRights = (
     ...extra
 });
 
+function pickerButton(
+    requestId: number,
+    channel: boolean,
+    role: Role
+): KeyboardButton.RequestChatButton {
+    const labels = { request_title: true, request_username: true };
+    if (!channel) {
+        return {
+            text: "Group",
+            request_chat: {
+                request_id: requestId,
+                chat_is_channel: false,
+                bot_is_member: true,
+                ...labels
+            }
+        };
+    }
+    const rights = adminRights(
+        role === "destination" ? { can_post_messages: true } : {}
+    );
+    return {
+        text: "Channel",
+        request_chat: {
+            request_id: requestId,
+            chat_is_channel: true,
+            bot_administrator_rights: rights,
+            // Required alongside bot rights, and must be a superset, or
+            // Telegram returns USER_RIGHTS_MISSING.
+            user_administrator_rights: rights,
+            ...labels
+        }
+    };
+}
+
 function keyboard(
     channelId: number,
     groupId: number,
-    step: "source" | "destination"
+    role: Role
 ): ReplyKeyboardMarkup {
-    const labels = {
-        request_title: true,
-        request_username: true
-    };
-
-    const channelRights = adminRights(
-        step === "destination" ? { can_post_messages: true } : {}
-    );
-
     return {
         keyboard: [
             [
-                {
-                    text: "Channel",
-                    request_chat: {
-                        request_id: channelId,
-                        chat_is_channel: true,
-                        bot_administrator_rights: channelRights,
-                        // Required alongside bot rights, and must be a superset,
-                        // or Telegram returns USER_RIGHTS_MISSING.
-                        user_administrator_rights: channelRights,
-                        ...labels
-                    }
-                },
-                {
-                    text: "Group",
-                    request_chat: {
-                        request_id: groupId,
-                        chat_is_channel: false,
-                        bot_is_member: true,
-                        ...labels
-                    }
-                }
+                pickerButton(channelId, true, role),
+                pickerButton(groupId, false, role)
             ]
         ],
         resize_keyboard: true,
@@ -131,6 +147,125 @@ function dropExpired() {
     for (const [k, entry] of pending) {
         if (entry.at < cutoff) pending.delete(k);
     }
+    for (const [k, entry] of appPicks) {
+        if (entry.at < cutoff) appPicks.delete(k);
+    }
+}
+
+export type PickedChat = { chatId: number; name: string };
+export type AppPicks = {
+    source: PickedChat | null;
+    dest: PickedChat | null;
+    error: string | null;
+};
+
+// ponytail: in process, like `pending`. A restart mid-pick means picking again.
+const appPicks = new Map<string, AppPicks & { at: number }>();
+
+export function readPicks(botId: number, userId: number): AppPicks {
+    const entry = appPicks.get(key(botId, userId));
+    if (!entry || Date.now() - entry.at > PENDING_TTL_MS) {
+        return { source: null, dest: null, error: null };
+    }
+    return { source: entry.source, dest: entry.dest, error: entry.error };
+}
+
+export const clearPicks = (botId: number, userId: number) =>
+    appPicks.delete(key(botId, userId));
+
+function updatePicks(
+    botId: number,
+    userId: number,
+    change: (picks: AppPicks) => AppPicks
+) {
+    appPicks.set(key(botId, userId), {
+        ...change(readPicks(botId, userId)),
+        at: Date.now()
+    });
+}
+
+/**
+ * Buttons the Mini App opens with WebApp.requestChat. The end is forgotten
+ * first, so the app can tell the new pick has landed by it filling again.
+ */
+export async function preparePicker(
+    api: Api,
+    botId: number,
+    userId: number,
+    role: Role
+) {
+    dropExpired();
+    updatePicks(botId, userId, (p) => ({
+        ...p,
+        [role === "source" ? "source" : "dest"]: null,
+        error: null
+    }));
+    const [channelId, groupId] =
+        role === "source"
+            ? [REQUEST.APP_SOURCE_CHANNEL, REQUEST.APP_SOURCE_GROUP]
+            : [REQUEST.APP_DEST_CHANNEL, REQUEST.APP_DEST_GROUP];
+    const [channel, group] = await Promise.all([
+        api.savePreparedKeyboardButton(
+            userId,
+            pickerButton(channelId, true, role)
+        ),
+        api.savePreparedKeyboardButton(
+            userId,
+            pickerButton(groupId, false, role)
+        )
+    ]);
+    return { channel: channel.id, group: group.id };
+}
+
+const APP_ROLES: Record<number, Role> = {
+    [REQUEST.APP_SOURCE_CHANNEL]: "source",
+    [REQUEST.APP_SOURCE_GROUP]: "source",
+    [REQUEST.APP_DEST_CHANNEL]: "destination",
+    [REQUEST.APP_DEST_GROUP]: "destination"
+};
+
+/** Records an app pick instead of replying: the app polls for it. */
+export async function recordAppPick(
+    api: Api,
+    botId: number,
+    userId: number,
+    shared: {
+        request_id: number;
+        chat_id: number;
+        title?: string;
+        username?: string;
+    }
+) {
+    const role = APP_ROLES[shared.request_id];
+    const name = shared.title ?? shared.username ?? String(shared.chat_id);
+
+    // The picker's rights filter is client-side only.
+    const check = await checkChatId(api, botId, shared.chat_id, role);
+    if (!check.ok) {
+        logger.info(`App-picked chat ${shared.chat_id}: ${check.reason}`);
+        updatePicks(botId, userId, (p) => ({
+            ...p,
+            error: `${name} will not work: ${checkLabel(check.reason)}.`
+        }));
+        return;
+    }
+
+    // The route FKs to this row, and chat_shared carries no type.
+    await db.saveChat({
+        chatId: check.chat.id,
+        title: chatTitle(check.chat),
+        username: check.chat.username,
+        type: check.chat.type
+    });
+    const picked = {
+        chatId: check.chat.id,
+        name: chatTitle(check.chat) || name
+    };
+    updatePicks(botId, userId, (p) => ({
+        ...p,
+        [role === "source" ? "source" : "dest"]: picked,
+        error: null
+    }));
 }
 
 export async function startPicker(ctx: BotContext) {
@@ -152,6 +287,17 @@ export default async function chat_shared_handler(ctx: BotContext) {
     const shared = ctx.msg?.chat_shared;
     const userId = ctx.from?.id;
     if (!shared || !userId) return;
+
+    if (shared.request_id in APP_ROLES) {
+        await recordAppPick(ctx.api, ctx.me.id, userId, shared).catch((err) => {
+            logger.error(`App pick failed: ${err.message}`);
+            updatePicks(ctx.me.id, userId, (p) => ({
+                ...p,
+                error: "Something went wrong. Try picking again."
+            }));
+        });
+        return;
+    }
 
     const name = shared.title ?? shared.username ?? String(shared.chat_id);
     const isSource =

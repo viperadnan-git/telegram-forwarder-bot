@@ -12,14 +12,13 @@ let { checked = $bindable(), label }: { checked?: boolean; label: string } =
 </label>
 
 <style>
-/* The native checkbox never matches Telegram's chrome. */
 .check {
     display: inline-flex;
     align-items: center;
     gap: 9px;
     cursor: pointer;
-    font-size: 14px;
-    color: var(--subtitle);
+    font-size: var(--ui-note);
+    color: var(--ui-muted);
 }
 
 .check input {
@@ -34,32 +33,32 @@ let { checked = $bindable(), label }: { checked?: boolean; label: string } =
     width: 21px;
     height: 21px;
     border-radius: 6px;
-    border: 1.5px solid color-mix(in srgb, var(--hint) 55%, transparent);
-    background: var(--section);
+    border: 1.5px solid color-mix(in srgb, var(--ui-muted) 55%, transparent);
+    background: var(--ui-card);
     display: grid;
     place-items: center;
     transition:
-        background 0.14s ease,
-        border-color 0.14s ease;
+        background var(--ui-quick) var(--ui-ease),
+        border-color var(--ui-quick) var(--ui-ease);
 }
 
 .check .box::after {
     content: "";
     width: 10px;
     height: 5.5px;
-    border-left: 2px solid var(--button-text);
-    border-bottom: 2px solid var(--button-text);
+    border-left: 2px solid var(--ui-on-accent);
+    border-bottom: 2px solid var(--ui-on-accent);
     transform: rotate(-45deg) scale(0.5);
     opacity: 0;
     transition:
-        opacity 0.14s ease,
-        transform 0.14s ease;
+        opacity var(--ui-quick) var(--ui-ease),
+        transform var(--ui-quick) var(--ui-ease);
     margin-top: -2px;
 }
 
 .check input:checked + .box {
-    background: var(--button);
-    border-color: var(--button);
+    background: var(--ui-button-bg);
+    border-color: var(--ui-button-bg);
 }
 
 .check input:checked + .box::after {
@@ -68,7 +67,7 @@ let { checked = $bindable(), label }: { checked?: boolean; label: string } =
 }
 
 .check input:focus-visible + .box {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--ui-accent);
     outline-offset: 2px;
 }
 </style>

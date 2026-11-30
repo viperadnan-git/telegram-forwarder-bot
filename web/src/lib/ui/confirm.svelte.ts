@@ -1,13 +1,8 @@
-/**
- * One dialog for the whole app, so a question and a message never arrive
- * looking like two different products. Callers await a promise; App.svelte
- * renders the single component this state drives.
- */
-
 type Request = {
     title: string;
     body: string[];
     confirmLabel?: string;
+    destructive: boolean;
     cancellable: boolean;
     settle: (ok: boolean) => void;
 };
@@ -29,23 +24,24 @@ function open(req: Omit<Request, "settle">): Promise<boolean> {
     });
 }
 
-/** Resolves false when dismissed, so callers can guard on it. */
 export const ask = (
     title: string,
     body: string | string[],
-    confirmLabel?: string
+    confirmLabel?: string,
+    destructive = true
 ): Promise<boolean> =>
     open({
         title,
         body: Array.isArray(body) ? body : [body],
         confirmLabel,
+        destructive,
         cancellable: true
     });
 
-/** Nothing to decide: one button, and dismissing is the only outcome. */
 export const alert = (title: string, body: string | string[]): Promise<void> =>
     open({
         title,
         body: Array.isArray(body) ? body : [body],
+        destructive: false,
         cancellable: false
     }).then(() => {});

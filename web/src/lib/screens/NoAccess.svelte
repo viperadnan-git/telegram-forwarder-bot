@@ -1,10 +1,13 @@
 <script lang="ts">
-import ActionRow from "../components/ActionRow.svelte";
-import Hero from "../components/Hero.svelte";
-import Icon from "../components/Icon.svelte";
-import Page from "../components/Page.svelte";
 import { impact } from "../haptics";
 import { close, copyText, myId } from "../telegram";
+import Button from "../ui/Button.svelte";
+import Card from "../ui/Card.svelte";
+import Hero from "../ui/Hero.svelte";
+import Icon from "../ui/Icon.svelte";
+import Note from "../ui/Note.svelte";
+import Row from "../ui/Row.svelte";
+import Screen from "../ui/Screen.svelte";
 
 let {
     reason,
@@ -28,64 +31,52 @@ async function copyMine() {
 }
 </script>
 
-<Page footer>
-    <Hero
-        icon="mark"
-        title={reason === "unclaimed" ? "No owner yet" : "Not your bot"}
-    >
-        {#if reason === "unclaimed"}
-            Nobody has claimed this bot, so there is nothing to configure yet.
-        {:else}
-            Only its owner can change what this bot forwards. Set up your own
-            instead — it takes about a minute.
-        {/if}
+<Screen credit>
+    <Hero title={reason === "unclaimed" ? "No owner yet" : "Not your bot"}>
+        {#snippet glyph()}<Icon name="mark" size={46} />{/snippet}
+        {#snippet lede()}
+            {#if reason === "unclaimed"}
+                Nobody has claimed this bot, so there is nothing to configure
+                yet.
+            {:else}
+                Only its owner can change what this bot forwards. Set up your
+                own instead — it takes about a minute.
+            {/if}
+        {/snippet}
     </Hero>
 
     {#if reason === "unclaimed"}
-        <div class="card">
-            <div class="field">
-                <p class="prose">
-                    Close this window and send <b>/set_owner</b> in the chat to
-                    claim it.
-                </p>
-            </div>
-        </div>
-
-        <div class="actions-stack">
-            <button type="button" class="btn" onclick={close}>
-                Back to the chat
-            </button>
-        </div>
+        <Card>
+            <Row
+                label="Send /set_owner"
+                description="In the chat with this bot, to claim it"
+            >
+                {#snippet leading()}<Icon name="owner" size={22} />{/snippet}
+            </Row>
+        </Card>
+        <Button label="Back to the chat" onclick={close} />
     {:else}
-        <div class="card inset-rules">
-            <ActionRow icon="key" label="Create your own bot" onclick={onclone} />
-            <button type="button" class="row" onclick={onhelp}>
-                <span class="icon"><Icon name="help" /></span>
-                <span class="grow">
-                    <span class="row-label">How it works</span>
-                </span>
-                <span class="chevron" aria-hidden="true">›</span>
-            </button>
+        <Card>
+            <Row label="Create your own bot" chevron onclick={onclone}>
+                {#snippet leading()}<Icon name="key" size={22} />{/snippet}
+            </Row>
+            <Row label="How it works" chevron onclick={onhelp}>
+                {#snippet leading()}<Icon name="help" size={22} />{/snippet}
+            </Row>
             {#if mine !== undefined}
-                <button type="button" class="row" onclick={copyMine}>
-                    <span class="icon"><Icon name="owner" /></span>
-                    <span class="grow">
-                        <span class="row-label">Your id</span>
-                        <span class="sub">
-                            {copied
-                                ? "Copied"
-                                : "Send it to the owner to be handed this bot"}
-                        </span>
-                    </span>
-                    <span class="row-value">{mine}</span>
-                </button>
+                <Row
+                    label="Your id"
+                    description={copied
+                        ? "Copied"
+                        : "Send it to the owner to be handed this bot"}
+                    value={String(mine)}
+                    onclick={copyMine}
+                >
+                    {#snippet leading()}<Icon name="copy" size={22} />{/snippet}
+                </Row>
             {/if}
-        </div>
-
-        <div class="actions-stack">
-            <button type="button" class="btn secondary" onclick={close}>
-                Back to the chat
-            </button>
-        </div>
+        </Card>
+        <Note>The owner can hand the bot to you with /set_owner and your id.</Note>
+        <Button label="Back to the chat" tone="quiet" onclick={close} />
     {/if}
-</Page>
+</Screen>
