@@ -1,4 +1,4 @@
-import { compile, isSupportedPattern } from "./forwarding/regex";
+import { isSupportedPattern } from "./forwarding/regex";
 import { type RouteConfig, routeConfigSchema } from "./schema";
 
 export * from "./schema";

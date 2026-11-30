@@ -43,16 +43,16 @@ Forwards messages from one chat to many, each destination with its own filters a
 
 ## Commands
 
-| Command | |
-| --- | --- |
-| `/set` | Pick source and destination from a list |
-| `/set (source) (destination)` | Add a forward without the picker |
-| `/rem (source) (destination)` | Remove one destination, or all with `/rem (source)` |
-| `/get (source)` | List a source's destinations, or everything with `/get` |
-| `/settings` | Open the Mini App |
-| `/cancel` | Stop a half-finished `/set` |
-| `/set_owner (user_id)` | Transfer ownership |
-| `/help` | How it works |
+| Command                       |                                                         |
+| ----------------------------- | ------------------------------------------------------- |
+| `/set`                        | Pick source and destination from a list                 |
+| `/set (source) (destination)` | Add a forward without the picker                        |
+| `/rem (source) (destination)` | Remove one destination, or all with `/rem (source)`     |
+| `/get (source)`               | List a source's destinations, or everything with `/get` |
+| `/settings`                   | Open the Mini App                                       |
+| `/cancel`                     | Stop a half-finished `/set`                             |
+| `/set_owner (user_id)`        | Transfer ownership                                      |
+| `/help`                       | How it works                                            |
 
 `/set`, `/get` and `/rem` are owner-only.
 
@@ -86,21 +86,21 @@ ownership you lost.
 
 ### Bot Management Mode
 
-With it on, a stranger taps *Create your own bot*, names it, and Telegram
+With it on, a stranger taps _Create your own bot_, names it, and Telegram
 creates it. Off, only the BotFather route is offered.
 
 Enable it on the bot that does the creating; the bots it creates do not need it:
 
 1. Open [BotFather](https://t.me/BotFather) and send `/mybots`
-2. Pick the bot → *Bot Settings* → *Bot Management Mode* → *Enable*
+2. Pick the bot → _Bot Settings_ → _Bot Management Mode_ → _Enable_
 3. Restart this instance — the flag is read at startup
 
-Owners of a created bot also get *Replace token* and *Delete setup* under
+Owners of a created bot also get _Replace token_ and _Delete setup_ under
 Settings → Owner, both acting through the bot that created it.
 
 ### Open button
 
-Telegram shows an *Open* button for bots with a Main Mini App. No Bot API method
+Telegram shows an _Open_ button for bots with a Main Mini App. No Bot API method
 sets it, so each bot's owner does it once in BotFather:
 
 ```
@@ -117,17 +117,17 @@ so the query string is what tells the page which bot it is configuring.
 
 Copy [`.env.sample`](./.env.sample) to `.env`.
 
-| Variable | |
-| --- | --- |
-| `BOT_TOKEN` | **Required.** From [BotFather](https://t.me/BotFather) |
-| `DATABASE_URL` | **Required.** PostgreSQL connection string, the source of truth |
-| `WEBHOOK_HOST` | **Required.** Public HTTPS URL of this server |
-| `REDIS_URI` | Shares the cache between instances and across restarts. One long-running container does not need it — the in-process cache is faster |
-| `CACHE_TTL_SECONDS` | Default `3600`. Writes invalidate what they affect, so this only bounds staleness from direct SQL or unshared instances |
-| `CACHE_MAX_ENTRIES` | In-process cache cap, default `10000` |
-| `DIRECT_DATABASE_URL` | Non-pooled connection for migrations. Set it when `DATABASE_URL` points at a transaction pooler |
-| `DATABASE_POOL_MAX` | Default `10` |
-| `LOG_LEVEL` | Default `debug`, or `info` when `NODE_ENV=production` |
+| Variable              |                                                                                                                                      |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `BOT_TOKEN`           | **Required.** From [BotFather](https://t.me/BotFather)                                                                               |
+| `DATABASE_URL`        | **Required.** PostgreSQL connection string, the source of truth                                                                      |
+| `WEBHOOK_HOST`        | **Required.** Public HTTPS URL of this server                                                                                        |
+| `REDIS_URI`           | Shares the cache between instances and across restarts. One long-running container does not need it — the in-process cache is faster |
+| `CACHE_TTL_SECONDS`   | Default `3600`. Writes invalidate what they affect, so this only bounds staleness from direct SQL or unshared instances              |
+| `CACHE_MAX_ENTRIES`   | In-process cache cap, default `10000`                                                                                                |
+| `DIRECT_DATABASE_URL` | Non-pooled connection for migrations. Set it when `DATABASE_URL` points at a transaction pooler                                      |
+| `DATABASE_POOL_MAX`   | Default `10`                                                                                                                         |
+| `LOG_LEVEL`           | Default `debug`, or `info` when `NODE_ENV=production`                                                                                |
 
 ---
 

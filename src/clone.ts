@@ -41,7 +41,7 @@ export async function describeBot(
             ok: true,
             bot: {
                 id: me.id,
-                username: me.username,
+                username: me.username ?? "",
                 firstName: me.first_name,
                 photo: await avatar(api, token, me.id)
             }

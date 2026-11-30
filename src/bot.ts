@@ -1,7 +1,7 @@
 import { autoRetry } from "@grammyjs/auto-retry";
 import { type ParseModeFlavor, parseMode } from "@grammyjs/parse-mode";
 import { Bot, Composer, type Context } from "grammy";
-import type { UserFromGetMe } from "grammy/types";
+import type { BotFullInfo } from "grammy/types";
 import bot_token_handler from "./handlers/bot_token";
 import cancel_handler from "./handlers/cancel";
 import get_chat_handler from "./handlers/get_chat";
@@ -111,7 +111,7 @@ export const dropBot = (botId: number, keep?: string) => {
 };
 
 /** Enabled per bot in @BotFather ("Bot Management Mode"); getMe carries the flag. */
-export const newBotLink = (me: UserFromGetMe) =>
+export const newBotLink = (me: BotFullInfo) =>
     me.can_manage_bots
         ? `https://t.me/newbot/${me.username}?name=Forwarder`
         : undefined;
