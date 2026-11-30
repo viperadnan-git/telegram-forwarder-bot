@@ -1,5 +1,5 @@
 # Pinned: "latest" makes builds unreproducible and can break without a commit.
-FROM oven/bun:1.3.14 AS builder
+FROM oven/bun:1.4.5 AS builder
 
 WORKDIR /app
 
@@ -15,7 +15,7 @@ COPY . .
 # Builds the Mini App into web/dist, then bundles the server.
 RUN bun run build
 
-FROM oven/bun:1.3.14-slim AS runner
+FROM oven/bun:1.4.5-alpine AS runner
 
 WORKDIR /app
 
