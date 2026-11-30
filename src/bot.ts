@@ -1,6 +1,5 @@
 import { autoRetry } from "@grammyjs/auto-retry";
-import { type ParseModeFlavor, parseMode } from "@grammyjs/parse-mode";
-import { Bot, Composer, type Context } from "grammy";
+import { Bot, Composer, type Context, type Transformer } from "grammy";
 import type { BotFullInfo } from "grammy/types";
 import bot_token_handler from "./handlers/bot_token";
 import cancel_handler from "./handlers/cancel";
@@ -18,7 +17,16 @@ import settings_handler from "./handlers/settings";
 import start_handler from "./handlers/start";
 import logger from "./lib/logger";
 
-export type BotContext = ParseModeFlavor<Context>;
+export type BotContext = Context;
+
+// HTML unless the call brings its own entities: forwarded text is literal.
+const htmlByDefault: Transformer = (prev, method, payload, signal) =>
+    payload &&
+    !("parse_mode" in payload) &&
+    !("entities" in payload) &&
+    !("caption_entities" in payload)
+        ? prev(method, { ...payload, parse_mode: "HTML" }, signal)
+        : prev(method, payload, signal);
 
 const composer = new Composer<BotContext>();
 
@@ -31,7 +39,7 @@ export const botCreator = (token: string) => {
             canUseWebhookReply: (method) => method === "sendChatAction"
         }
     });
-    bot.api.config.use(parseMode("HTML"));
+    bot.api.config.use(htmlByDefault);
     // Fan-out multiplies outgoing calls; honor retry_after on 429s.
     bot.api.config.use(autoRetry({ maxRetryAttempts: 3, maxDelaySeconds: 30 }));
     bot.api

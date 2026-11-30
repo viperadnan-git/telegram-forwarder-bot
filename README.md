@@ -128,6 +128,7 @@ Copy [`.env.sample`](./.env.sample) to `.env`.
 | `DIRECT_DATABASE_URL` | Non-pooled connection for migrations. Set it when `DATABASE_URL` points at a transaction pooler                                      |
 | `DATABASE_POOL_MAX`   | Default `10`                                                                                                                         |
 | `LOG_LEVEL`           | Default `debug`, or `info` when `NODE_ENV=production`                                                                                |
+| `ALBUM_WAIT_SECONDS`  | Wait for the next album part before sending, default `3`. Raise it if albums arrive split                                            |
 
 ---
 

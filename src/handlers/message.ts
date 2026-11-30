@@ -3,6 +3,7 @@ import type { Message } from "grammy/types";
 import type { BotContext } from "../bot";
 import { AlbumBuffer, isAlbumPart } from "../forwarding/albums";
 import { fanOut } from "../forwarding/forward";
+import { enqueue } from "../forwarding/queue";
 import logger from "../lib/logger";
 import db from "../store";
 
@@ -25,11 +26,7 @@ async function dispatch(api: Api, botId: number, parts: Message[]) {
 }
 
 // Shared by every bot here; the buffer key includes the bot id.
-const albums = new AlbumBuffer<Api>((botId, parts, api) => {
-    dispatch(api, botId, parts).catch((err) =>
-        logger.error(`Album dispatch failed: ${err.message}`)
-    );
-});
+const albums = new AlbumBuffer();
 
 export default async function message_handler(ctx: BotContext) {
     const message = (ctx.message ?? ctx.channelPost) as Message | undefined;
@@ -44,10 +41,16 @@ export default async function message_handler(ctx: BotContext) {
         return;
     }
 
+    const { api } = ctx;
+    const botId = ctx.me.id;
+    const chatKey = `${botId}:${message.chat.id}`;
+
     if (isAlbumPart(message)) {
-        albums.add(ctx.me.id, message, ctx.api);
+        const album = albums.add(botId, message);
+        if (album)
+            enqueue(chatKey, async () => dispatch(api, botId, await album));
         return;
     }
 
-    await dispatch(ctx.api, ctx.me.id, [message]);
+    enqueue(chatKey, () => dispatch(api, botId, [message]));
 }
