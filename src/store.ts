@@ -227,23 +227,6 @@ class Store {
             });
     }
 
-    async referencedChatIds(botId: number): Promise<number[]> {
-        const rows = await db
-            .select({
-                sourceChatId: routes.sourceChatId,
-                destChatId: routes.destChatId
-            })
-            .from(routes)
-            .where(eq(routes.botId, botId));
-
-        const ids = new Set<number>();
-        for (const r of rows) {
-            ids.add(r.sourceChatId);
-            ids.add(r.destChatId);
-        }
-        return [...ids];
-    }
-
     /** Both chats must already be known; the FK enforces it either way. */
     async createRoute(
         botId: number,

@@ -83,9 +83,9 @@ export const listRoutes = () =>
 
 /**
  * User-triggered, never automatic. Checks the route's two chats live: names,
- * and whether it can run, stopping or reviving it. Omit routeId for all.
+ * and whether it can run, stopping or reviving it.
  */
-export const refreshChatNames = (routeId?: string) =>
+export const refreshChatNames = (routeId: string) =>
     request<{
         updated: number;
         failed: number;

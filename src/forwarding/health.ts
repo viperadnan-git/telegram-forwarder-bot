@@ -192,7 +192,7 @@ export type EndState =
     | { state: "broken"; issue: ChatIssue };
 
 /** `vouched`: an event already proved this chat, which a private one cannot. */
-export function endState(check: Check, vouched = false): EndState {
+function endState(check: Check, vouched = false): EndState {
     if (!check.ok) {
         return check.reason === "unavailable"
             ? { state: "unknown", why: "unavailable" }

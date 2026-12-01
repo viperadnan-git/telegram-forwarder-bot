@@ -312,13 +312,7 @@ const addedText = $derived(
                             {#if waiting}
                                 Waiting for Telegram…
                             {:else}
-                                <span class="whatis">
-                                    <ChatId id={fixme.chatId} />
-                                    <span class="dot">·</span>
-                                    {fixme.end === "source"
-                                        ? "Source"
-                                        : "Destination"}
-                                </span>
+                                <ChatId id={fixme.chatId} />
                             {/if}
                         {/snippet}
                         {#snippet trailing()}
@@ -535,16 +529,6 @@ const addedText = $derived(
 {/if}
 
 <style>
-.whatis {
-    display: flex;
-    align-items: center;
-    gap: 5px;
-    min-width: 0;
-}
-/* Matches the id beside it, or the two sit on different baselines. */
-.whatis .dot {
-    font-size: var(--ui-id);
-}
 .lede {
     margin: -6px auto 0;
     max-width: min(18rem, 100% - 2.5rem);

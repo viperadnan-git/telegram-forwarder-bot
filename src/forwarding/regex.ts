@@ -6,7 +6,7 @@ import { RE2JS } from "re2js";
 // ponytail: unbounded map, bounded in practice by what users save.
 const cache = new Map<string, ReturnType<typeof RE2JS.compile>>();
 
-export function compile(pattern: string) {
+function compile(pattern: string) {
     let compiled = cache.get(pattern);
     if (!compiled) {
         compiled = RE2JS.compile(pattern);

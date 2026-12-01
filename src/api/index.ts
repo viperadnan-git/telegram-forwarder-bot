@@ -296,15 +296,19 @@ export function createApiRouter(): Router {
                 return;
             }
 
-            // One route when the editor asks, every route otherwise. A chat's
-            // answer still stops or revives that route only: the rest are
-            // checked when they are looked at.
-            const routeId = req.body?.routeId;
-            const routes = routeId
-                ? [await db.getRoute(req.botId, String(routeId))].filter(
-                      (r) => r !== undefined
-                  )
-                : await db.listRoutes(req.botId);
+            // One route: a chat's answer stops or revives only that route, and
+            // the rest are checked when they are looked at.
+            const route = await db.getRoute(
+                req.botId,
+                String(req.body?.routeId ?? "")
+            );
+            if (!route) {
+                res.status(404).json({
+                    error: "That forward no longer exists"
+                });
+                return;
+            }
+            const routes = [route];
 
             const { revived, stopped, checks } = await reconcileRoutes(
                 bot.api,
