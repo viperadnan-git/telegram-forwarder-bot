@@ -5,7 +5,7 @@ import type {
     ReplyKeyboardMarkup
 } from "grammy/types";
 import { type BotContext, miniAppUrl } from "../bot";
-import { checkChatId } from "../forwarding/health";
+import { checkChatId, reconcileRoutes } from "../forwarding/health";
 import logger from "../lib/logger";
 import { chatTitle, escapeHtml } from "../lib/utils";
 import { checkLabel } from "../schema";
@@ -29,7 +29,13 @@ const REQUEST = {
     APP_SOURCE_CHANNEL: 11,
     APP_SOURCE_GROUP: 12,
     APP_DEST_CHANNEL: 13,
-    APP_DEST_GROUP: 14
+    APP_DEST_GROUP: 14,
+    // Not a pick: request_chat grants the rights it asks for, so it is how
+    // the bot is put back into a chat it was removed from or demoted in.
+    FIX_SOURCE_CHANNEL: 21,
+    FIX_SOURCE_GROUP: 22,
+    FIX_DEST_CHANNEL: 23,
+    FIX_DEST_GROUP: 24
 } as const;
 
 type Role = "source" | "destination";
@@ -81,10 +87,13 @@ const adminRights = (
 function pickerButton(
     requestId: number,
     channel: boolean,
-    role: Role
+    role: Role,
+    fix = false
 ): KeyboardButton.RequestChatButton {
     const labels = { request_title: true, request_username: true };
-    if (!channel) {
+    // A fix must list the group the bot was removed from, so it asks for admin
+    // rights, which also puts the bot back, instead of filtering on membership.
+    if (!channel && !fix) {
         return {
             text: "Group",
             request_chat: {
@@ -99,10 +108,10 @@ function pickerButton(
         role === "destination" ? { can_post_messages: true } : {}
     );
     return {
-        text: "Channel",
+        text: channel ? "Channel" : "Group",
         request_chat: {
             request_id: requestId,
-            chat_is_channel: true,
+            chat_is_channel: channel,
             bot_administrator_rights: rights,
             // Required alongside bot rights, and must be a superset, or
             // Telegram returns USER_RIGHTS_MISSING.
@@ -192,9 +201,27 @@ export async function preparePicker(
     api: Api,
     botId: number,
     userId: number,
-    role: Role
+    role: Role,
+    fix = false
 ) {
     dropExpired();
+    if (fix) {
+        const [channelId, groupId] =
+            role === "source"
+                ? [REQUEST.FIX_SOURCE_CHANNEL, REQUEST.FIX_SOURCE_GROUP]
+                : [REQUEST.FIX_DEST_CHANNEL, REQUEST.FIX_DEST_GROUP];
+        const [channel, group] = await Promise.all([
+            api.savePreparedKeyboardButton(
+                userId,
+                pickerButton(channelId, true, role, true)
+            ),
+            api.savePreparedKeyboardButton(
+                userId,
+                pickerButton(groupId, false, role, true)
+            )
+        ]);
+        return { channel: channel.id, group: group.id };
+    }
     updatePicks(botId, userId, (p) => ({
         ...p,
         [role === "source" ? "source" : "dest"]: null,
@@ -268,6 +295,25 @@ export async function recordAppPick(
     }));
 }
 
+const FIX_IDS = new Set<number>([
+    REQUEST.FIX_SOURCE_CHANNEL,
+    REQUEST.FIX_SOURCE_GROUP,
+    REQUEST.FIX_DEST_CHANNEL,
+    REQUEST.FIX_DEST_GROUP
+]);
+
+/**
+ * my_chat_member reports a repair only when membership changed; granting a
+ * missing right to a bot already there may say nothing. So it finishes here.
+ */
+async function repair(api: Api, botId: number, chatId: number) {
+    const stuck = (await db.routesForChat(botId, chatId)).filter(
+        (r) => r.status !== "active" && r.status !== "paused"
+    );
+    const { revived } = await reconcileRoutes(api, botId, stuck);
+    if (revived) logger.info(`Chat ${chatId} repaired: ${revived} revived`);
+}
+
 export async function startPicker(ctx: BotContext) {
     dropExpired();
     pending.set(key(ctx.me.id, ctx.from?.id ?? 0), {
@@ -287,6 +333,13 @@ export default async function chat_shared_handler(ctx: BotContext) {
     const shared = ctx.msg?.chat_shared;
     const userId = ctx.from?.id;
     if (!shared || !userId) return;
+
+    if (FIX_IDS.has(shared.request_id)) {
+        await repair(ctx.api, ctx.me.id, shared.chat_id).catch((err) =>
+            logger.error(`Repair failed: ${err.message}`)
+        );
+        return;
+    }
 
     if (shared.request_id in APP_ROLES) {
         await recordAppPick(ctx.api, ctx.me.id, userId, shared).catch((err) => {

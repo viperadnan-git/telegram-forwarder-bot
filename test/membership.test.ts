@@ -1,6 +1,8 @@
 import { describe, expect, mock, test } from "bun:test";
 
 const stops: { chatId: number; status: string; scope: string }[] = [];
+const healths: { id: string; health: any }[] = [];
+let stuck: any[] = [];
 
 mock.module("../src/store", () => ({
     default: {
@@ -12,15 +14,21 @@ mock.module("../src/store", () => ({
         ) => {
             stops.push({ chatId, status, scope });
             return 1;
-        }
+        },
+        routesForChat: async () => stuck,
+        setHealth: async (_botId: number, id: string, health: any) => {
+            healths.push({ id, health });
+        },
+        migrateChat: async () => {}
     }
 }));
 
 const { default: handler } = await import("../src/handlers/my_chat_member");
 
-const ctx = (chatType: string, member: any) =>
+const ctx = (chatType: string, member: any, api: any = {}) =>
     ({
         me: { id: 1 },
+        api,
         myChatMember: {
             chat: { id: -100123, type: chatType },
             new_chat_member: member
@@ -100,5 +108,55 @@ describe("my_chat_member", () => {
         expect(
             await run("supergroup", { status: "administrator" })
         ).toBeUndefined();
+    });
+
+    test("coming back revives a route once both ends check out", async () => {
+        stuck = [
+            {
+                id: "r1",
+                sourceChatId: -100123,
+                destChatId: -200,
+                status: "removed",
+                sourceIssue: "removed",
+                destIssue: null
+            }
+        ];
+        healths.length = 0;
+        const api = {
+            getChat: async (id: number) => ({ id, type: "supergroup" }),
+            getChatMember: async () => ({ status: "member" })
+        };
+        await handler(ctx("supergroup", { status: "member" }, api));
+        expect(healths).toEqual([
+            {
+                id: "r1",
+                health: { status: "active", sourceIssue: null, destIssue: null }
+            }
+        ]);
+        stuck = [];
+    });
+
+    test("an unblock is the proof a private destination needs", async () => {
+        stuck = [
+            {
+                id: "r2",
+                sourceChatId: -100,
+                destChatId: -100123,
+                status: "blocked",
+                sourceIssue: null,
+                destIssue: "blocked"
+            }
+        ];
+        healths.length = 0;
+        const api = {
+            getChat: async (id: number) => ({
+                id,
+                type: id === -100123 ? "private" : "supergroup"
+            }),
+            getChatMember: async () => ({ status: "member" })
+        };
+        await handler(ctx("private", { status: "member" }, api));
+        expect(healths[0]?.health.status).toBe("active");
+        stuck = [];
     });
 });

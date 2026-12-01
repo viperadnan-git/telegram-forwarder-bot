@@ -7,13 +7,15 @@ export {
     type MediaKind,
     ROUTE_STATUS,
     type RouteConfig,
+    type RouteEnd,
     type RouteStatus,
     type Rule,
     statusLabel,
+    stuckReason,
     withDefaults
 } from "$schema";
 
-import type { RouteConfig } from "$schema";
+import type { RouteConfig, RouteEnd } from "$schema";
 
 export type Replacement = RouteConfig["caption"]["replace"][number];
 
@@ -28,8 +30,47 @@ export type Route = {
     config: Partial<RouteConfig>;
     sourceName: string;
     destName: string;
+    // Why each end cannot work; set only while the route is stopped.
+    sourceIssue?: string | null;
+    destIssue?: string | null;
+    sourceType?: string;
+    destType?: string;
     updatedAt?: string;
 };
+
+export type BrokenEnd = {
+    end: RouteEnd;
+    chatId: number;
+    name: string;
+    type?: string;
+    issue: string;
+};
+
+/** The ends to go and fix. Both can be broken at once. */
+export const brokenEnds = (r: Route): BrokenEnd[] => [
+    ...(r.sourceIssue
+        ? [
+              {
+                  end: "source" as const,
+                  chatId: r.sourceChatId,
+                  name: r.sourceName || String(r.sourceChatId),
+                  type: r.sourceType,
+                  issue: r.sourceIssue
+              }
+          ]
+        : []),
+    ...(r.destIssue
+        ? [
+              {
+                  end: "destination" as const,
+                  chatId: r.destChatId,
+                  name: r.destName || String(r.destChatId),
+                  type: r.destType,
+                  issue: r.destIssue
+              }
+          ]
+        : [])
+];
 
 /** "3 minutes ago". Intl picks the unit and handles pluralisation. */
 export function relativeTime(iso?: string): string {

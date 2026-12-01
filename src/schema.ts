@@ -28,13 +28,38 @@ export const isStopped = (status: string): status is RouteStatus =>
 export const statusLabel = (status: string) =>
     ROUTE_STATUS[status as RouteStatus] ?? "Stopped";
 
+/** Why one end of a route cannot work: every status but the two running ones. */
+export type ChatIssue = Exclude<RouteStatus, "active" | "paused">;
+
+export const CHAT_ISSUES = Object.keys(ROUTE_STATUS).filter(
+    (s) => s !== "active" && s !== "paused"
+) as [ChatIssue, ...ChatIssue[]];
+
+export type RouteEnd = "source" | "destination";
+
+/**
+ * One wording for server and app, so a refused resume and the editor never
+ * describe the same chat differently.
+ */
+export const stuckReason = (
+    broken: { end: RouteEnd; name: string }[],
+    fix = "Give me access there first."
+) =>
+    `${broken
+        .map(({ end, name }) =>
+            end === "source"
+                ? `I still cannot read ${name}`
+                : `I still cannot post in ${name}`
+        )
+        .join(", and ")}. ${fix}`;
+
 /** Not storable: Telegram did not answer, so nothing about the chat is known. */
 export const CHECK_LABEL = {
     ...ROUTE_STATUS,
     unavailable: "I could not reach Telegram just now — try again"
 } as const;
 
-export type CheckFailure = keyof typeof CHECK_LABEL;
+export type CheckFailure = ChatIssue | "unavailable";
 
 export const checkLabel = (reason: CheckFailure) => CHECK_LABEL[reason];
 

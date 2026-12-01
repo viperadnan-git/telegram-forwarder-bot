@@ -1,4 +1,4 @@
-import { and, eq, inArray, or, sql } from "drizzle-orm";
+import { and, eq, inArray, notInArray, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { Cache } from "./cache";
 import { db } from "./db";
@@ -10,7 +10,7 @@ import {
     routeStats,
     routes
 } from "./db/schema";
-import type { RouteStatus } from "./schema";
+import type { ChatIssue, RouteStatus } from "./schema";
 
 // id travels with the route so a failed delivery can stop that exact row.
 export type Route = { id: string; destChatId: number; config: RouteConfig };
@@ -24,12 +24,23 @@ export type StoredRoute = {
     sourceChatId: number;
     destChatId: number;
     status: RouteStatus;
+    sourceIssue: ChatIssue | null;
+    destIssue: ChatIssue | null;
     forwarded: number;
     lastForwardedAt: Date | null;
     config: RouteConfig;
     sourceName: string;
     destName: string;
+    sourceType: ChatType;
+    destType: ChatType;
     updatedAt: Date;
+};
+
+/** A route's health as a whole: issues only ever sit on a stopped route. */
+export type Health = {
+    status: RouteStatus;
+    sourceIssue: ChatIssue | null;
+    destIssue: ChatIssue | null;
 };
 
 const routeCache = new Cache<Route[]>("routes");
@@ -138,6 +149,8 @@ class Store {
                 sourceChatId: routes.sourceChatId,
                 destChatId: routes.destChatId,
                 status: routes.status,
+                sourceIssue: routes.sourceIssue,
+                destIssue: routes.destIssue,
                 // mapWith: raw SQL skips the bigint mapper, and postgres-js
                 // hands int8 back as a string.
                 forwarded:
@@ -148,6 +161,8 @@ class Store {
                 config: routes.config,
                 sourceName: source.title,
                 destName: dest.title,
+                sourceType: source.type,
+                destType: dest.type,
                 updatedAt: routes.updatedAt
             })
             .from(routes)
@@ -172,6 +187,20 @@ class Store {
             .where(and(eq(routes.botId, botId), eq(routes.id, id)))
             .limit(1);
         return row;
+    }
+
+    /** Every route with this chat at either end. */
+    async routesForChat(botId: number, chatId: number): Promise<StoredRoute[]> {
+        if (!Number.isFinite(chatId)) return [];
+        return this.joinedRoutes().where(
+            and(
+                eq(routes.botId, botId),
+                or(
+                    eq(routes.sourceChatId, chatId),
+                    eq(routes.destChatId, chatId)
+                )
+            )
+        );
     }
 
     async saveChat(chat: {
@@ -250,7 +279,12 @@ class Store {
         if (!UUID_RE.test(id)) return undefined;
         const [row] = await db
             .update(routes)
-            .set(patch)
+            // Active or paused is a claim the route works, so no issue stands.
+            .set(
+                patch.status
+                    ? { ...patch, sourceIssue: null, destIssue: null }
+                    : patch
+            )
             .where(and(eq(routes.botId, botId), eq(routes.id, id)))
             .returning({ sourceChatId: routes.sourceChatId });
         if (!row) return undefined;
@@ -259,27 +293,47 @@ class Store {
     }
 
     /**
-     * Stops whatever this chat still feeds or receives. Only active routes, so
-     * a pause the owner chose is left as they set it.
+     * Stops whatever this chat still feeds or receives, and records the end
+     * against routes already stopped: both ends can be broken at once. A pause
+     * the owner chose is left as they set it.
      */
     async stopRoutesForChat(
         botId: number,
         chatId: number,
-        status: RouteStatus,
+        status: ChatIssue,
         scope: "any" | "destination"
     ): Promise<number> {
         if (!Number.isFinite(chatId)) return 0;
-        const touches =
-            scope === "destination"
-                ? eq(routes.destChatId, chatId)
-                : or(
-                      eq(routes.sourceChatId, chatId),
-                      eq(routes.destChatId, chatId)
-                  );
+        const isSource = eq(routes.sourceChatId, chatId);
+        const isDest = eq(routes.destChatId, chatId);
+        const touches = scope === "destination" ? isDest : or(isSource, isDest);
+        const issue = (
+            end: typeof isSource,
+            column: typeof routes.sourceIssue | typeof routes.destIssue
+        ) =>
+            sql`CASE WHEN ${end} THEN ${status}::chat_issue ELSE ${column} END`;
+        const issues = {
+            sourceIssue:
+                scope === "destination"
+                    ? sql`${routes.sourceIssue}`
+                    : issue(isSource, routes.sourceIssue),
+            destIssue: issue(isDest, routes.destIssue)
+        };
+
+        await db
+            .update(routes)
+            .set(issues)
+            .where(
+                and(
+                    eq(routes.botId, botId),
+                    notInArray(routes.status, ["active", "paused"]),
+                    touches
+                )
+            );
 
         const rows = await db
             .update(routes)
-            .set({ status })
+            .set({ status, ...issues })
             .where(
                 and(
                     eq(routes.botId, botId),
@@ -295,11 +349,20 @@ class Store {
         return rows.length;
     }
 
-    /** Delivery hit a failure that will not fix itself. */
-    async stopRoute(botId: number, id: string, status: RouteStatus) {
+    /** Delivery hit a failure that will not fix itself, posting into dest. */
+    async stopRoute(botId: number, id: string, status: ChatIssue) {
+        await this.setHealth(botId, id, {
+            status,
+            sourceIssue: null,
+            destIssue: status
+        });
+    }
+
+    /** Writes what a live check of both ends found. */
+    async setHealth(botId: number, id: string, health: Health) {
         const [row] = await db
             .update(routes)
-            .set({ status })
+            .set(health)
             .where(and(eq(routes.botId, botId), eq(routes.id, id)))
             .returning({ sourceChatId: routes.sourceChatId });
         if (row) await routeCache.invalidate(routeKey(botId, row.sourceChatId));

@@ -1,6 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { GrammyError } from "grammy";
-import { checkChat, classify } from "../src/forwarding/health";
+import {
+    checkChat,
+    classify,
+    decide,
+    type EndState
+} from "../src/forwarding/health";
 import { ROUTE_STATUS } from "../src/schema";
 
 const tgError = (
@@ -180,7 +185,7 @@ describe("checkChat", () => {
             chat("channel"),
             "destination"
         );
-        expect(result).toEqual({ ok: false, reason: "no_rights" });
+        expect(result).toMatchObject({ ok: false, reason: "no_rights" });
     });
 
     test("post rights are irrelevant to a channel source", async () => {
@@ -222,7 +227,7 @@ describe("checkChat", () => {
             chat("supergroup"),
             "destination"
         );
-        expect(result).toEqual({ ok: false, reason: "no_rights" });
+        expect(result).toMatchObject({ ok: false, reason: "no_rights" });
     });
 
     test("left and kicked are rejected", async () => {
@@ -249,7 +254,7 @@ describe("checkChat", () => {
             chat("supergroup"),
             "destination"
         );
-        expect(result).toEqual({ ok: false, reason: "removed" });
+        expect(result).toMatchObject({ ok: false, reason: "removed" });
     });
 });
 
@@ -268,7 +273,7 @@ describe("checkChat separates cannot-verify from broken", () => {
             { id: -100123, type: "supergroup" } as any,
             "destination"
         );
-        expect(result).toEqual({ ok: false, reason: "unavailable" });
+        expect(result).toMatchObject({ ok: false, reason: "unavailable" });
     });
 
     test("a network failure reports unavailable", async () => {
@@ -278,6 +283,114 @@ describe("checkChat separates cannot-verify from broken", () => {
             { id: -100123, type: "supergroup" } as any,
             "destination"
         );
-        expect(result).toEqual({ ok: false, reason: "unavailable" });
+        expect(result).toMatchObject({ ok: false, reason: "unavailable" });
+    });
+});
+
+describe("checkChat judges a source by reading, not posting", () => {
+    const api = (member: any) => ({ getChatMember: async () => member }) as any;
+    const group = (permissions?: any) =>
+        ({ id: -100123, type: "supergroup", permissions }) as any;
+
+    test("a restricted bot that cannot send still reads a group", async () => {
+        const member = { status: "restricted", can_send_messages: false };
+        expect((await checkChat(api(member), 1, group(), "source")).ok).toBe(
+            true
+        );
+    });
+
+    test("a group that mutes members blocks a plain member from posting", async () => {
+        const muted = group({ can_send_messages: false });
+        const member = { status: "member" };
+        expect(
+            await checkChat(api(member), 1, muted, "destination")
+        ).toMatchObject({ ok: false, reason: "no_rights" });
+        expect((await checkChat(api(member), 1, muted, "source")).ok).toBe(
+            true
+        );
+    });
+
+    test("an admin is not bound by the group's defaults", async () => {
+        const muted = group({ can_send_messages: false });
+        expect(
+            (
+                await checkChat(
+                    api({ status: "administrator" }),
+                    1,
+                    muted,
+                    "destination"
+                )
+            ).ok
+        ).toBe(true);
+    });
+});
+
+describe("decide", () => {
+    const ok: EndState = { state: "ok" };
+    const offline: EndState = { state: "unknown", why: "unavailable" };
+    const person: EndState = { state: "unknown", why: "private" };
+    const removed: EndState = { state: "broken", issue: "removed" };
+    const noRights: EndState = { state: "broken", issue: "no_rights" };
+    const route = (
+        status: any,
+        sourceIssue: any = null,
+        destIssue: any = null
+    ) => ({
+        status,
+        sourceIssue,
+        destIssue
+    });
+
+    test("a healthy running route is left alone", () => {
+        expect(decide(route("active"), ok, ok)).toBeUndefined();
+    });
+
+    test("a broken end stops a running route and is named", () => {
+        expect(decide(route("active"), removed, ok)).toEqual(
+            route("removed", "removed", null)
+        );
+    });
+
+    test("both ends can be broken at once", () => {
+        expect(decide(route("active"), removed, noRights)).toEqual(
+            route("no_rights", "removed", "no_rights")
+        );
+    });
+
+    test("both ends proven revives a stopped route", () => {
+        expect(decide(route("removed", "removed"), ok, ok)).toEqual(
+            route("active")
+        );
+    });
+
+    test("one end back is progress, not a revival", () => {
+        // The status moves on to what is still wrong.
+        expect(
+            decide(route("removed", "removed", "no_rights"), ok, offline)
+        ).toEqual(route("no_rights", null, "no_rights"));
+    });
+
+    test("nothing proven changes nothing", () => {
+        expect(
+            decide(route("removed", "removed"), offline, offline)
+        ).toBeUndefined();
+        expect(decide(route("active"), offline, offline)).toBeUndefined();
+    });
+
+    test("a private chat never proves itself, so never revives", () => {
+        expect(
+            decide(route("blocked", null, "blocked"), ok, person)
+        ).toBeUndefined();
+    });
+
+    test("the reason on show stays while it still holds", () => {
+        expect(decide(route("removed", "removed"), removed, noRights)).toEqual(
+            route("removed", "removed", "no_rights")
+        );
+    });
+
+    test("a pause the owner chose is never touched", () => {
+        expect(decide(route("paused"), removed, removed)).toBeUndefined();
+        expect(decide(route("paused"), ok, ok)).toBeUndefined();
     });
 });

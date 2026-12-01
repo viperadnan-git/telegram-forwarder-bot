@@ -63,10 +63,11 @@ export type PickState = {
 };
 
 /** Prepared buttons for WebApp.requestChat, one per chat kind. */
-export const pickButtons = (role: "source" | "destination") =>
+/** `fix`: puts the bot back into a chat with the rights this end needs. */
+export const pickButtons = (role: "source" | "destination", fix = false) =>
     request<{ channel: string; group: string }>("/pick/buttons", {
         method: "POST",
-        body: JSON.stringify({ role })
+        body: JSON.stringify({ role, fix })
     });
 
 export const pickState = () => request<PickState>("/pick");
@@ -80,12 +81,21 @@ export const startSetFlow = () =>
 export const listRoutes = () =>
     request<{ routes: Route[] }>("/routes").then((r) => r.routes);
 
-/** User-triggered, never automatic. Omit chatIds to refresh every chat. */
-export const refreshChatNames = (chatIds?: number[]) =>
-    request<{ updated: number; failed: number; routes: Route[] }>(
-        "/chats/refresh",
-        { method: "POST", body: JSON.stringify({ chatIds }) }
-    );
+/**
+ * User-triggered, never automatic. Checks the route's two chats live: names,
+ * and whether it can run, stopping or reviving it. Omit routeId for all.
+ */
+export const refreshChatNames = (routeId?: string) =>
+    request<{
+        updated: number;
+        failed: number;
+        revived: number;
+        stopped: number;
+        routes: Route[];
+    }>("/chats/refresh", {
+        method: "POST",
+        body: JSON.stringify({ routeId })
+    });
 
 export const updateRoute = (
     id: string,

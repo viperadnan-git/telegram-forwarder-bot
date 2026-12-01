@@ -3,6 +3,7 @@ import { tick } from "svelte";
 import * as api from "./lib/api";
 import { ApiError } from "./lib/api";
 import { run } from "./lib/haptics";
+import { until } from "./lib/poll";
 import {
     back,
     currentDepth,
@@ -34,7 +35,14 @@ import {
     webApp
 } from "./lib/telegram";
 import type { Route, RouteConfig } from "./lib/types";
-import { ask } from "./lib/ui/confirm.svelte";
+import {
+    brokenEnds,
+    isStopped,
+    type RouteEnd,
+    statusLabel,
+    stuckReason
+} from "./lib/types";
+import { alert, ask } from "./lib/ui/confirm.svelte";
 import Dialog from "./lib/ui/Dialog.svelte";
 
 let routes = $state<Route[]>(cached ?? []);
@@ -87,14 +95,52 @@ async function startSetFlow() {
 
 async function confirmRefresh(route: Route) {
     const ok = await ask(
-        "Refresh chat names?",
+        "Check this route?",
         [
-            "I will ask Telegram for the current name of both chats in this route — the source and the destination.",
+            "I will ask Telegram about both chats in this route: their current names, and whether I can still read the source and post in the destination. A route that can run again is switched back on.",
             "Telegram limits how often a bot can do this, so refreshing repeatedly can get the bot temporarily rate limited, which also delays forwarding."
         ],
-        "Refresh"
+        "Check"
     );
     if (ok) await refresh(route);
+}
+
+function whyStuck(route: Route, end?: RouteEnd): string {
+    const broken = brokenEnds(route).filter((b) => !end || b.end === end);
+    return broken.length
+        ? stuckReason(broken)
+        : `It is still stopped: ${statusLabel(route.status)}.`;
+}
+
+/**
+ * After a Connect: the bot hears of it, not this app, and acts a moment later.
+ * `end`: the one just reconnected. Another end still waiting is the next step,
+ * not a failure, so only that end decides whether this worked.
+ */
+async function recheck(id: string, end?: RouteEnd) {
+    const settled = (list: Route[]) => {
+        const route = list.find((r) => r.id === id);
+        if (!route) return true;
+        return end
+            ? !brokenEnds(route).some((b) => b.end === end)
+            : !isStopped(route.status);
+    };
+    try {
+        let list: Route[] = [];
+        const mine = ++generation;
+        const landed = await until(
+            async () => (list = await api.listRoutes()),
+            settled
+        );
+        // Nothing arrived: ask Telegram directly rather than guess.
+        if (!landed) list = (await api.refreshChatNames(id)).routes;
+        if (mine === generation) routes = list;
+        const route = list.find((r) => r.id === id);
+        if (route && !settled(list))
+            await alert("Not yet", whyStuck(route, end));
+    } catch (e: any) {
+        error = e.message;
+    }
 }
 
 async function refresh(route: Route) {
@@ -103,8 +149,8 @@ async function refresh(route: Route) {
     try {
         // Some chats unreachable is a partial result, not a clean success.
         const result = await run(
-            () => api.refreshChatNames([route.sourceChatId, route.destChatId]),
-            (r) => (r.failed ? "warning" : "success")
+            () => api.refreshChatNames(route.id),
+            (r) => (r.failed || r.stopped ? "warning" : "success")
         );
         generation++;
         routes = result.routes;
@@ -318,6 +364,8 @@ else loading = false;
             ondelete={remove}
             ondirty={(d) => (editorDirty = d)}
             onrefresh={() => confirmRefresh(editing)}
+            onfixed={(end) => recheck(editing.id, end)}
+            onreread={load}
             {refreshing}
         />
     {/key}

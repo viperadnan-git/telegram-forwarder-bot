@@ -13,7 +13,7 @@ import {
     uuid
 } from "drizzle-orm/pg-core";
 import { v7 as uuidv7 } from "uuid";
-import { ROUTE_STATUS, type RouteStatus } from "../schema";
+import { CHAT_ISSUES, ROUTE_STATUS, type RouteStatus } from "../schema";
 
 /** Per-destination options; shape lives in config.ts. */
 export type RouteConfig = Record<string, unknown>;
@@ -23,6 +23,8 @@ export const routeStatus = pgEnum(
     "route_status",
     Object.keys(ROUTE_STATUS) as [RouteStatus, ...RouteStatus[]]
 );
+
+export const chatIssue = pgEnum("chat_issue", CHAT_ISSUES);
 
 /** Telegram's own closed set, matching grammY's Chat["type"]. */
 export const chatType = pgEnum("chat_type", [
@@ -63,6 +65,10 @@ export const routes = pgTable(
         sourceChatId: bigint("source_chat_id", { mode: "number" }).notNull(),
         destChatId: bigint("dest_chat_id", { mode: "number" }).notNull(),
         status: routeStatus("status").notNull().default("active"),
+        // Per end, so the app can name the chat to fix; both can be broken.
+        // `status` stays the one flag the delivery index reads.
+        sourceIssue: chatIssue("source_issue"),
+        destIssue: chatIssue("dest_issue"),
         config: jsonb("config").$type<RouteConfig>().notNull().default({}),
         createdAt: timestamp("created_at", { withTimezone: true })
             .notNull()
@@ -98,9 +104,17 @@ export const routes = pgTable(
             "routes_no_self_forward_check",
             sql`${t.sourceChatId} <> ${t.destChatId}`
         ),
+        check(
+            "routes_issue_only_when_stopped_check",
+            sql`${t.status} NOT IN ('active', 'paused') OR (${t.sourceIssue} IS NULL AND ${t.destIssue} IS NULL)`
+        ),
         index("routes_bot_id_source_chat_id_idx")
             .on(t.botId, t.sourceChatId)
-            .where(sql`${t.status} = 'active'`)
+            .where(sql`${t.status} = 'active'`),
+        // Chat-wide lookups across bots (migrations, membership changes) and
+        // the restrict FKs would otherwise scan every route.
+        index("routes_source_chat_id_idx").on(t.sourceChatId),
+        index("routes_dest_chat_id_idx").on(t.destChatId)
     ]
 );
 

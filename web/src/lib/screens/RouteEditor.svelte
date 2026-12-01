@@ -10,20 +10,27 @@ import {
     ruleIssue,
     statusLabel
 } from "$schema";
+import * as api from "../api";
+import ChatId from "../components/ChatId.svelte";
 import Deliveries from "../components/Deliveries.svelte";
 import RouteLink from "../components/RouteLink.svelte";
 import RoutePath from "../components/RoutePath.svelte";
 import RulePane from "../components/RulePane.svelte";
 import type { Pane } from "../router";
+import { requestChat, TOO_OLD } from "../telegram";
 import {
+    brokenEnds,
     type Route,
     type RouteConfig,
+    type RouteEnd,
     type Rule,
     relativeTime,
     withDefaults
 } from "../types";
 import Alert from "../ui/Alert.svelte";
+import Avatar from "../ui/Avatar.svelte";
 import Card from "../ui/Card.svelte";
+import Choices from "../ui/Choices.svelte";
 import { alert, ask } from "../ui/confirm.svelte";
 import HeaderAction from "../ui/HeaderAction.svelte";
 import Heading from "../ui/Heading.svelte";
@@ -45,7 +52,9 @@ let {
     ondelete,
     ondirty,
     onrefresh,
-    refreshing
+    refreshing,
+    onfixed,
+    onreread
 }: {
     route: Route;
     pane: Pane | null;
@@ -56,6 +65,8 @@ let {
     ondirty: (dirty: boolean) => void;
     onrefresh: () => void;
     refreshing: boolean;
+    onfixed: (end?: RouteEnd) => Promise<void>;
+    onreread: () => Promise<void>;
 } = $props();
 
 // Seeded once: the parent keys this component on route.id, so a different
@@ -83,6 +94,43 @@ const delivered = $derived(relativeTime(route.lastForwardedAt ?? undefined));
 
 // Stopped by a failure, not paused by the owner.
 const stopped = $derived(isStopped(route.status));
+
+type Kind = "channel" | "group";
+const KINDS = [
+    { value: "channel", label: "Channel", icon: "channel" },
+    { value: "group", label: "Group", icon: "group" }
+];
+
+const broken = $derived(brokenEnds(route));
+const culprit = $derived(broken.map((b) => b.name).join(" and "));
+// A person cannot be re-added from here; only groups and channels can.
+const repairs = $derived(
+    broken
+        .filter((b) => b.type && b.type !== "private")
+        .map((b) => ({
+            ...b,
+            kind: (b.type === "channel" ? "channel" : "group") as Kind
+        }))
+);
+
+// The chat being connected, so one row waits without the others going quiet.
+let fixing = $state<number | "chooser" | null>(null);
+
+async function fix(kind: Kind, at: number | "chooser", end?: RouteEnd) {
+    if (fixing !== null) return;
+    fixing = at;
+    try {
+        const buttons = await api.pickButtons(end ?? "destination", true);
+        const picked = await requestChat(buttons[kind]);
+        if (picked === "unsupported") await alert("Update Telegram", TOO_OLD);
+        else if (picked === "picked") await onfixed(end);
+        else if (picked === "unknown") await onreread();
+    } catch (e: any) {
+        await alert("That did not work", e.message);
+    } finally {
+        fixing = null;
+    }
+}
 
 // Surfaced here so the save does not fail server-side instead.
 const transforms = $derived(
@@ -208,8 +256,8 @@ const addedText = $derived(
         {#if openedActive}
             Every new message in <b>{from}</b> is copied to <b>{to}</b>.
         {:else if stopped}
-            {statusLabel(route.status)} — nothing goes from <b>{from}</b> to
-            <b>{to}</b>.
+            {statusLabel(route.status)}{#if culprit}: <b>{culprit}</b>{/if} —
+            nothing goes from <b>{from}</b> to <b>{to}</b>.
         {:else}
             Paused — nothing goes from <b>{from}</b> to <b>{to}</b>.
         {/if}
@@ -237,9 +285,80 @@ const addedText = $derived(
 
     {#if stopped}
         <Alert>
-            I stopped this forward: {statusLabel(route.status)}. Fix it in
-            Telegram, then switch it back on — I check again before resuming.
+            I stopped this forward: {statusLabel(route.status)}{#if culprit}
+                — <b>{culprit}</b>{/if}.
         </Alert>
+        {#if repairs.length}
+            <Card>
+                {#each repairs as fixme (fixme.chatId)}
+                    {@const waiting = fixing === fixme.chatId}
+                    <Row
+                        label={fixme.name}
+                        value={waiting ? "" : "Connect"}
+                        valueTone="accent"
+                        strong
+                        chevron={!waiting}
+                        disabled={fixing !== null && !waiting}
+                        onclick={() => fix(fixme.kind, fixme.chatId, fixme.end)}
+                    >
+                        {#snippet leading()}
+                            <Avatar
+                                chatId={fixme.chatId}
+                                name={fixme.name}
+                                size="var(--ui-avatar)"
+                            />
+                        {/snippet}
+                        {#snippet detail()}
+                            {#if waiting}
+                                Waiting for Telegram…
+                            {:else}
+                                <span class="whatis">
+                                    <ChatId id={fixme.chatId} />
+                                    <span class="dot">·</span>
+                                    {fixme.end === "source"
+                                        ? "Source"
+                                        : "Destination"}
+                                </span>
+                            {/if}
+                        {/snippet}
+                        {#snippet trailing()}
+                            {#if waiting}<Icon name="spinner" size={18} />{/if}
+                        {/snippet}
+                    </Row>
+                {/each}
+            </Card>
+            <Note>
+                {#if repairs.length > 1}
+                    Both ends need me back. Telegram will ask you to confirm
+                    each one.
+                {:else}
+                    Telegram will ask you to confirm, then put me back with the
+                    rights this forward needs.
+                {/if}
+            </Note>
+        {:else if broken.length}
+            <Note>
+                Ask that person to start me again, then switch this forward back on.
+            </Note>
+        {:else if fixing === "chooser"}
+            <Card>
+                <Row label="Waiting for Telegram…">
+                    {#snippet leading()}<Icon name="spinner" size={20} />{/snippet}
+                </Row>
+            </Card>
+        {:else}
+            <!-- Stopped before ends were recorded: ask which kind of chat. -->
+            <Card>
+                <Choices
+                    options={KINDS}
+                    onpick={(kind) => fix(kind as Kind, "chooser")}
+                />
+            </Card>
+            <Note>
+                Telegram will ask which chat, and add me there with the rights
+                this forward needs. Pick the one this forward uses.
+            </Note>
+        {/if}
     {/if}
 
     <Heading title="Status" />
@@ -416,6 +535,16 @@ const addedText = $derived(
 {/if}
 
 <style>
+.whatis {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+}
+/* Matches the id beside it, or the two sit on different baselines. */
+.whatis .dot {
+    font-size: var(--ui-id);
+}
 .lede {
     margin: -6px auto 0;
     max-width: min(18rem, 100% - 2.5rem);

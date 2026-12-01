@@ -7,7 +7,12 @@ import express, {
 import { getBotById, newBotLinkFor } from "../bot";
 import { claimBot, describeBot } from "../clone";
 import { validateConfig } from "../config";
-import { checkChat, checkChatId } from "../forwarding/health";
+import {
+    type Check,
+    checkChat,
+    checkEnds,
+    reconcileRoutes
+} from "../forwarding/health";
 import {
     clearPicks,
     preparePicker,
@@ -17,7 +22,12 @@ import {
 import logger from "../lib/logger";
 import { chatTitle, resolveChat, resolveUser } from "../lib/utils";
 import { applyManaged, managedState } from "../managed";
-import { checkLabel, type RouteStatus } from "../schema";
+import {
+    type ChatIssue,
+    checkLabel,
+    type RouteStatus,
+    stuckReason
+} from "../schema";
 import db from "../store";
 import { verifyInitData } from "./auth";
 
@@ -208,7 +218,13 @@ export function createApiRouter(): Router {
             const role = req.body?.role === "source" ? "source" : "destination";
             try {
                 res.json(
-                    await preparePicker(bot.api, req.botId, req.userId, role)
+                    await preparePicker(
+                        bot.api,
+                        req.botId,
+                        req.userId,
+                        role,
+                        req.body?.fix === true
+                    )
                 );
             } catch (err: any) {
                 const why = err.description ?? err.message ?? "unknown error";
@@ -280,40 +296,46 @@ export function createApiRouter(): Router {
                 return;
             }
 
-            // Narrowed to the caller's own chats: a requested id that this bot
-            // does not forward is ignored rather than looked up.
-            const owned = await db.referencedChatIds(req.botId);
-            const asked = Array.isArray(req.body?.chatIds)
-                ? req.body.chatIds.map(Number)
-                : undefined;
-            const ids = asked
-                ? owned.filter((id) => asked.includes(id))
-                : owned;
-            let updated = 0;
-            let failed = 0;
+            // One route when the editor asks, every route otherwise. A chat's
+            // answer still stops or revives that route only: the rest are
+            // checked when they are looked at.
+            const routeId = req.body?.routeId;
+            const routes = routeId
+                ? [await db.getRoute(req.botId, String(routeId))].filter(
+                      (r) => r !== undefined
+                  )
+                : await db.listRoutes(req.botId);
 
-            for (const chatId of ids) {
-                try {
-                    const chat = await bot.api.getChat(chatId);
-                    await db.saveChat({
-                        chatId: chat.id,
-                        title: chatTitle(chat),
-                        username: chat.username,
-                        type: chat.type
-                    });
-                    updated++;
-                } catch (err: any) {
-                    // Bot removed or chat gone; the stored name stands.
-                    logger.debug(
-                        `Refresh failed for ${chatId}: ${err.description ?? err.message}`
-                    );
-                    failed++;
-                }
+            const { revived, stopped, checks } = await reconcileRoutes(
+                bot.api,
+                req.botId,
+                routes
+            );
+
+            // A failed check still carries the chat when getChat answered.
+            const seen = new Map(
+                checks.flatMap((c) => (c.chat ? [[c.chat.id, c.chat]] : []))
+            );
+            for (const chat of seen.values()) {
+                await db.saveChat({
+                    chatId: chat.id,
+                    title: chatTitle(chat),
+                    username: chat.username,
+                    type: chat.type
+                });
             }
+            const asked = new Set(
+                routes.flatMap((r) => [r.sourceChatId, r.destChatId])
+            );
+            const updated = seen.size;
+            const failed = Math.max(0, asked.size - updated);
+            if (failed) logger.debug(`Refresh: ${failed} chat(s) unreachable`);
 
             res.json({
                 updated,
                 failed,
+                revived,
+                stopped,
                 routes: await db.listRoutes(req.botId)
             });
         })
@@ -443,22 +465,37 @@ export function createApiRouter(): Router {
                     });
                     return;
                 }
-                for (const [chatId, role] of [
-                    [existing.sourceChatId, "source"],
-                    [existing.destChatId, "destination"]
-                ] as const) {
-                    const check = await checkChatId(
-                        bot.api,
-                        req.botId,
-                        chatId,
-                        role
-                    );
-                    if (!check.ok) {
-                        res.status(409).json({
-                            error: checkLabel(check.reason)
-                        });
-                        return;
-                    }
+                const { source, dest } = await checkEnds(
+                    bot.api,
+                    req.botId,
+                    existing
+                );
+                const ends = [
+                    ["source", source, existing.sourceName],
+                    ["destination", dest, existing.destName]
+                ] as const;
+                if (ends.some(([, c]) => !c.ok && c.reason === "unavailable")) {
+                    res.status(503).json({ error: checkLabel("unavailable") });
+                    return;
+                }
+                const broken = ends.filter(([, c]) => !c.ok);
+                if (broken.length) {
+                    // What was just learned is the truth, whatever was asked.
+                    const issue = (c: Check) =>
+                        c.ok ? null : (c.reason as ChatIssue);
+                    const destIssue = issue(dest);
+                    const sourceIssue = issue(source);
+                    await db.setHealth(req.botId, existing.id, {
+                        status: (destIssue ?? sourceIssue)!,
+                        sourceIssue,
+                        destIssue
+                    });
+                    res.status(409).json({
+                        error: stuckReason(
+                            broken.map(([end, , name]) => ({ end, name }))
+                        )
+                    });
+                    return;
                 }
             }
 
