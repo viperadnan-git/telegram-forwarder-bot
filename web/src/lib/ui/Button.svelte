@@ -31,9 +31,10 @@ let {
     transition:
         transform var(--ui-quick) var(--ui-ease),
         opacity var(--ui-quick) var(--ui-ease);
+    /* No width or flex: the column it sits in stretches it. A width adds to
+       that column's gutter margins, and a flex grows its height. */
     display: block;
-    width: 100%;
-    flex: 1;
+    flex-shrink: 0;
     min-height: var(--ui-button);
     padding: 0 18px;
     border: 0;

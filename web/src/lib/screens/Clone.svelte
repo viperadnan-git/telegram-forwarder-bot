@@ -251,6 +251,8 @@ const steps = [
 }
 /* Edge to edge itself, since slide clips it; its children take the gutter. */
 .reveal {
+    display: flex;
+    flex-direction: column;
     margin-inline: 0;
 }
 .reveal > :global(*) {

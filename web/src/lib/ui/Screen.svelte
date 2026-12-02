@@ -103,6 +103,7 @@ let {
     padding-bottom: 0;
 }
 .footer :global(.ui-button) {
+    flex: 1;
     min-height: var(--ui-button-bar);
 }
 .footer {

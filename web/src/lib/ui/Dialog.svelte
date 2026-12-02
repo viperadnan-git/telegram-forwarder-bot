@@ -93,6 +93,9 @@ p {
     gap: var(--ui-gap);
     margin-top: 18px;
 }
+.actions :global(.ui-button) {
+    flex: 1;
+}
 @keyframes rise {
     from {
         transform: translateY(16px);
